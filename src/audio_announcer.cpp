@@ -742,6 +742,30 @@ namespace wxv::announce
                    enqueueFirstExisting("/audio/common/percent.wav", "/audio/units/percent.wav");
         }
 
+        bool queueCo2Phrase(float co2Ppm)
+        {
+            if (!isfinite(co2Ppm) || co2Ppm <= 0.0f)
+            {
+                g_lastStatus = "co2 unavailable";
+                return false;
+            }
+
+            const int rounded = static_cast<int>(lroundf(co2Ppm));
+            enqueueFirstExisting("/audio/common/carbon_dioxide_is.wav",
+                                 "/audio/common/co2_is..wav") ||
+                enqueueFirstExisting("/audio/common/co2.wav",
+                                     "/audio/common/carbon_dioxide.wav");
+
+            if (!queueNumberPhrase("/audio/numbers/", rounded))
+            {
+                return false;
+            }
+
+            enqueueFirstExisting("/audio/units/ppm.wav",
+                                 "/audio/units/parts_per_million.wav");
+            return true;
+        }
+
         bool queueWeatherPhrase()
         {
             wxv::provider::WeatherSnapshot snapshot;
@@ -888,6 +912,37 @@ namespace wxv::announce
             }
 
             const int rounded = static_cast<int>(lround(dispPress(snapshot.current.pressureHpa)));
+            return queueNumberPhrase("/audio/numbers/", rounded) &&
+                   enqueueClipInternal(pressureUnitClipPath());
+        }
+
+        bool queueIndoorPressurePhrase()
+        {
+            if (!isfinite(bmp280_pressure) || bmp280_pressure <= 200.0f)
+            {
+                g_lastStatus = "indoor pressure unavailable";
+                return false;
+            }
+
+            enqueueOptionalClip("/audio/common/indoor.wav");
+            if (!enqueueClipInternal("/audio/common/pressure_is.wav"))
+            {
+                return false;
+            }
+
+            if (units.press == PressUnit::INHG)
+            {
+                const int scaled = static_cast<int>(lround(dispPress(bmp280_pressure) * 100.0));
+                const int whole = scaled / 100;
+                const int frac = abs(scaled % 100);
+                return queueNumberPhrase("/audio/numbers/", whole) &&
+                       enqueueClipInternal("/audio/common/point.wav") &&
+                       enqueueClipInternal(numberClipPath("/audio/numbers/", frac / 10)) &&
+                       enqueueClipInternal(numberClipPath("/audio/numbers/", frac % 10)) &&
+                       enqueueClipInternal(pressureUnitClipPath());
+            }
+
+            const int rounded = static_cast<int>(lround(dispPress(bmp280_pressure)));
             return queueNumberPhrase("/audio/numbers/", rounded) &&
                    enqueueClipInternal(pressureUnitClipPath());
         }
@@ -1077,7 +1132,35 @@ namespace wxv::announce
                 g_lastStatus = "indoor humidity unavailable";
                 return false;
             }
+            enqueueOptionalClip("/audio/common/indoor.wav");
             return queueHumidityPhrase(calibratedHumidity);
+        }
+
+        bool queueIndoorCo2Phrase()
+        {
+            if (SCD40_co2 == 0)
+            {
+                g_lastStatus = "indoor co2 unavailable";
+                return false;
+            }
+
+            enqueueOptionalClip("/audio/common/indoor.wav");
+            return queueCo2Phrase(static_cast<float>(SCD40_co2));
+        }
+
+        bool queueIndoorSensorSummaryPhrase()
+        {
+            bool queuedAny = false;
+            queuedAny = queueIndoorTemperaturePhrase() || queuedAny;
+            queuedAny = queueIndoorHumidityPhrase() || queuedAny;
+            queuedAny = queueIndoorCo2Phrase() || queuedAny;
+            queuedAny = queueIndoorPressurePhrase() || queuedAny;
+
+            if (!queuedAny)
+            {
+                g_lastStatus = "indoor sensors unavailable";
+            }
+            return queuedAny;
         }
 
         bool startCurrentClip()
@@ -1347,6 +1430,24 @@ namespace wxv::announce
         return beginSequence();
     }
 
+    bool speakIndoorCo2()
+    {
+        const unsigned long now = millis();
+        if ((now - g_lastRequestMs) < kRequestDebounceMs)
+        {
+            return false;
+        }
+        g_lastRequestMs = now;
+
+        clearQueue();
+        if (!queueIndoorCo2Phrase())
+        {
+            clearQueue();
+            return false;
+        }
+        return beginSequence();
+    }
+
     bool speakOutdoorTemperature()
     {
         const unsigned long now = millis();
@@ -1376,6 +1477,42 @@ namespace wxv::announce
 
         clearQueue();
         if (!queueIndoorHumidityPhrase())
+        {
+            clearQueue();
+            return false;
+        }
+        return beginSequence();
+    }
+
+    bool speakIndoorPressure()
+    {
+        const unsigned long now = millis();
+        if ((now - g_lastRequestMs) < kRequestDebounceMs)
+        {
+            return false;
+        }
+        g_lastRequestMs = now;
+
+        clearQueue();
+        if (!queueIndoorPressurePhrase())
+        {
+            clearQueue();
+            return false;
+        }
+        return beginSequence();
+    }
+
+    bool speakIndoorSensorSummary()
+    {
+        const unsigned long now = millis();
+        if ((now - g_lastRequestMs) < kRequestDebounceMs)
+        {
+            return false;
+        }
+        g_lastRequestMs = now;
+
+        clearQueue();
+        if (!queueIndoorSensorSummaryPhrase() || g_clipQueue.empty())
         {
             clearQueue();
             return false;

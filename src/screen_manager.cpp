@@ -74,6 +74,29 @@ void handleReturnToDefault(unsigned long now);
 ScreenMode configuredDefaultScreenInternal();
 ScreenMode nextAutoAllowedScreen(ScreenMode start, int direction);
 void queueForecastSummaryPopup();
+bool isEnvironmentalAlertSignature(uint32_t signature)
+{
+    switch (signature)
+    {
+    case 0x53454E01UL: // Sensor Failure
+    case 0x434F3201UL: // CO2 Too High
+    case 0x54454D01UL: // Temperature Too High
+    case 0x48554D01UL: // Humidity Warning
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool playTemporaryAlertAudio(const TemporaryHeadingAlert &alert)
+{
+    if (isEnvironmentalAlertSignature(alert.signature))
+    {
+        return wxv::announce::speakInternalAlerts();
+    }
+    return false;
+}
+
 bool isAlertDuplicate(const char *text, uint32_t signature)
 {
     if (s_temporaryAlertActive)
@@ -148,7 +171,10 @@ void activateTemporaryAlert(const TemporaryHeadingAlert &alert, unsigned long no
     }
 
     maybePlayForecastSummaryAudioForSignature(alert.signature);
-    wxv::announce::playUiSound("select");
+    if (!playTemporaryAlertAudio(alert))
+    {
+        wxv::announce::playUiSound("select");
+    }
 }
 
 bool beginNextTemporaryAlert(unsigned long now)

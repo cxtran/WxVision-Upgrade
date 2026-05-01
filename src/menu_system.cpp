@@ -398,8 +398,11 @@ void showAudioAnnouncementsModal()
         "Speak Time",
         "Speak Date",
         "Speak Indoor Temp",
+        "Speak Indoor CO2",
         "Speak Outdoor Temp",
         "Speak Indoor Humidity",
+        "Speak Indoor Pressure",
+        "Speak Indoor Sensors",
         "Speak Weather",
         "Speak Wind Speed",
         "Speak Wind Direction",
@@ -413,9 +416,9 @@ void showAudioAnnouncementsModal()
         InfoButton, InfoButton, InfoButton,
         InfoButton, InfoButton, InfoButton,
         InfoButton, InfoButton, InfoButton,
-        InfoButton};
+        InfoButton, InfoButton, InfoButton};
 
-    audioAnnouncementsModal.setLines(labels, types, 13);
+    audioAnnouncementsModal.setLines(labels, types, 16);
     audioAnnouncementsModal.setKeepOpenOnSelect(true);
     audioAnnouncementsModal.setShowForwardArrow(true);
     audioAnnouncementsModal.setCallback([](bool accepted, int btnIdx) {
@@ -445,41 +448,53 @@ void showAudioAnnouncementsModal()
             break;
         case 3:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakOutdoorTemperature();
+            started = wxv::announce::speakIndoorCo2();
             break;
         case 4:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakIndoorHumidity();
+            started = wxv::announce::speakOutdoorTemperature();
             break;
         case 5:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakOutdoorWeather();
+            started = wxv::announce::speakIndoorHumidity();
             break;
         case 6:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakWindSpeed();
+            started = wxv::announce::speakIndoorPressure();
             break;
         case 7:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakWindDirection();
+            started = wxv::announce::speakIndoorSensorSummary();
             break;
         case 8:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakPressure();
+            started = wxv::announce::speakOutdoorWeather();
             break;
         case 9:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakRain();
+            started = wxv::announce::speakWindSpeed();
             break;
         case 10:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakAlerts();
+            started = wxv::announce::speakWindDirection();
             break;
         case 11:
             suppressNextMenuOkTone();
-            started = wxv::announce::speakInternalAlerts();
+            started = wxv::announce::speakPressure();
             break;
         case 12:
+            suppressNextMenuOkTone();
+            started = wxv::announce::speakRain();
+            break;
+        case 13:
+            suppressNextMenuOkTone();
+            started = wxv::announce::speakAlerts();
+            break;
+        case 14:
+            suppressNextMenuOkTone();
+            started = wxv::announce::speakInternalAlerts();
+            break;
+        case 15:
             suppressNextMenuOkTone();
             started = wxv::announce::speakWeatherSummary();
             break;

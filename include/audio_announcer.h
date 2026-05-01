@@ -26,8 +26,11 @@ namespace wxv::announce
     bool speakTimeWithChime(const String &chimeKey);
     bool speakDate();
     bool speakIndoorTemperature();
+    bool speakIndoorCo2();
     bool speakOutdoorTemperature();
     bool speakIndoorHumidity();
+    bool speakIndoorPressure();
+    bool speakIndoorSensorSummary();
     bool speakOutdoorWeather();
     bool speakWindSpeed();
     bool speakWindDirection();
