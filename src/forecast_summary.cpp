@@ -642,6 +642,8 @@ void evaluateForecastSummary(bool forceLog)
     if (haveData)
         next = buildForecastSummaryMessage(s_normalizedCache);
 
+    const uint32_t previousSignature = s_currentMessage.signature;
+    const bool previousAvailable = s_currentMessage.available;
     const bool changed = (next.available != s_currentMessage.available) ||
                          (next.signature != s_currentMessage.signature);
     if (changed || forceLog)
@@ -649,6 +651,10 @@ void evaluateForecastSummary(bool forceLog)
 
     if (changed)
     {
+        // Clear per-message audio dedupe when the active summary changes or
+        // drops out so the same summary can speak again on a later cycle.
+        if (!next.available || !previousAvailable || next.signature != previousSignature)
+            s_lastDisplayAudioSignature = 0;
         s_currentMessage = next;
         s_autoPresentationPending = next.available;
     }
@@ -667,6 +673,7 @@ void forecastSummaryTick()
         if (s_currentMessage.available)
         {
             s_currentMessage = ForecastSummaryMessage{};
+            s_lastDisplayAudioSignature = 0;
             Serial.println("[ForecastSummary] no summary selected");
         }
         return;
