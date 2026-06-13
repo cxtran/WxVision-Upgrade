@@ -10,11 +10,68 @@
 #include "noaa.h"
 #include "screen_manager.h"
 #include "weather_provider.h"
+#include "notifications.h"
 
 namespace
 {
 bool s_preserveNoaaEnabledTemp = false;
 bool s_preserveIndoorAlertTemps = false;
+
+void closeLocationModalToPreviousMenu()
+{
+    locationModal.hide();
+
+    if (!menuStack.empty())
+    {
+        MenuLevel prev = menuStack.back();
+        menuStack.pop_back();
+        currentMenuLevel = prev;
+
+        switch (prev)
+        {
+        case MENU_MAIN:
+            showMainMenuModal();
+            break;
+        case MENU_SYSTEM:
+            showSystemModal();
+            break;
+        default:
+            showMainMenuModal();
+            break;
+        }
+        return;
+    }
+
+    currentMenuLevel = MENU_MAIN;
+    showMainMenuModal();
+}
+}
+
+bool preserveLocationModeTemp = false;
+int cachedLocationModeTemp = static_cast<int>(DEVICE_LOCATION_MODE_LAT_LON);
+char cachedLocationCountry[24] = "";
+char cachedLocationCity[40] = "";
+char cachedLocationPostal[20] = "";
+char cachedLocationLat[16] = "";
+char cachedLocationLon[16] = "";
+int cachedLocationElevationTempM = 0;
+
+static void requestDeviceLocationModalRefresh()
+{
+    preserveLocationModeTemp = true;
+    cachedLocationModeTemp = static_cast<int>(deviceLocationMode);
+    strncpy(cachedLocationCountry, deviceLocationCountry.c_str(), sizeof(cachedLocationCountry));
+    cachedLocationCountry[sizeof(cachedLocationCountry) - 1] = '\0';
+    strncpy(cachedLocationCity, deviceLocationCity.c_str(), sizeof(cachedLocationCity));
+    cachedLocationCity[sizeof(cachedLocationCity) - 1] = '\0';
+    strncpy(cachedLocationPostal, deviceLocationPostalCode.c_str(), sizeof(cachedLocationPostal));
+    cachedLocationPostal[sizeof(cachedLocationPostal) - 1] = '\0';
+    snprintf(cachedLocationLat, sizeof(cachedLocationLat), "%.4f", noaaLatitude);
+    snprintf(cachedLocationLon, sizeof(cachedLocationLon), "%.4f", noaaLongitude);
+    cachedLocationElevationTempM = static_cast<int>(lroundf(deviceElevationM));
+    locationModal.hide();
+    pendingModalFn = showDeviceLocationModal;
+    pendingModalTime = millis() + 10;
 }
 
 void requestNoaaSettingsModalRefresh()
@@ -229,28 +286,128 @@ void showNoaaSettingsModal()
 
 void showDeviceLocationModal()
 {
-    if (currentMenuLevel != MENU_NONE)
+    if (deviceLocationMode == DEVICE_LOCATION_MODE_ZIP)
+        refreshDeviceLocationZipDisplayName();
+
+    bool rebuildingLocation = (currentMenuLevel == MENU_SYSLOCATION && preserveLocationModeTemp);
+    if (currentMenuLevel != MENU_NONE && !rebuildingLocation)
     {
         pushMenu(currentMenuLevel);
     }
     currentMenuLevel = MENU_SYSLOCATION;
     menuActive = true;
 
+    static int locationModeTemp = static_cast<int>(DEVICE_LOCATION_MODE_LAT_LON);
+    static char countryBuf[24];
+    static char cityBuf[40];
+    static char postalBuf[20];
     static char latBuf[16];
     static char lonBuf[16];
+    static char resolvedBuf[96];
     static int elevationTempM = 0;
-    snprintf(latBuf, sizeof(latBuf), "%.4f", noaaLatitude);
-    snprintf(lonBuf, sizeof(lonBuf), "%.4f", noaaLongitude);
-    elevationTempM = static_cast<int>(lroundf(deviceElevationM));
+    static const char *const locationModeLabels[] = {"City", "ZIP", "Lat/Lon"};
+    static const int locationModeCount = sizeof(locationModeLabels) / sizeof(locationModeLabels[0]);
 
-    String labels[] = {"Latitude", "Longitude", "Elevation (m)"};
-    InfoFieldType types[] = {InfoText, InfoText, InfoNumber};
-    int *numberRefs[] = {&elevationTempM};
-    char *textRefs[] = {latBuf, lonBuf};
-    int textSizes[] = {static_cast<int>(sizeof(latBuf)), static_cast<int>(sizeof(lonBuf))};
+    if (preserveLocationModeTemp)
+    {
+        locationModeTemp = constrain(cachedLocationModeTemp, 0, locationModeCount - 1);
+        strncpy(countryBuf, cachedLocationCountry, sizeof(countryBuf));
+        countryBuf[sizeof(countryBuf) - 1] = '\0';
+        strncpy(cityBuf, cachedLocationCity, sizeof(cityBuf));
+        cityBuf[sizeof(cityBuf) - 1] = '\0';
+        strncpy(postalBuf, cachedLocationPostal, sizeof(postalBuf));
+        postalBuf[sizeof(postalBuf) - 1] = '\0';
+        strncpy(latBuf, cachedLocationLat, sizeof(latBuf));
+        latBuf[sizeof(latBuf) - 1] = '\0';
+        strncpy(lonBuf, cachedLocationLon, sizeof(lonBuf));
+        lonBuf[sizeof(lonBuf) - 1] = '\0';
+        strncpy(resolvedBuf, deviceLocationDisplayResolvedName().c_str(), sizeof(resolvedBuf));
+        resolvedBuf[sizeof(resolvedBuf) - 1] = '\0';
+        elevationTempM = cachedLocationElevationTempM;
+        preserveLocationModeTemp = false;
+    }
+    else
+    {
+        locationModeTemp = static_cast<int>(deviceLocationMode);
+        strncpy(countryBuf, deviceLocationCountry.c_str(), sizeof(countryBuf));
+        countryBuf[sizeof(countryBuf) - 1] = '\0';
+        strncpy(cityBuf, deviceLocationCity.c_str(), sizeof(cityBuf));
+        cityBuf[sizeof(cityBuf) - 1] = '\0';
+        strncpy(postalBuf, deviceLocationPostalCode.c_str(), sizeof(postalBuf));
+        postalBuf[sizeof(postalBuf) - 1] = '\0';
+        snprintf(latBuf, sizeof(latBuf), "%.4f", noaaLatitude);
+        snprintf(lonBuf, sizeof(lonBuf), "%.4f", noaaLongitude);
+        strncpy(resolvedBuf, deviceLocationDisplayResolvedName().c_str(), sizeof(resolvedBuf));
+        resolvedBuf[sizeof(resolvedBuf) - 1] = '\0';
+        elevationTempM = static_cast<int>(lroundf(deviceElevationM));
+    }
 
-    locationModal.setLines(labels, types, 3);
-    locationModal.setValueRefs(numberRefs, 1, nullptr, 0, nullptr, nullptr, textRefs, 2, textSizes);
+    String labels[9];
+    InfoFieldType types[9];
+    int *chooserRefs[1] = {&locationModeTemp};
+    const char *const *chooserOpts[1] = {locationModeLabels};
+    int chooserCounts[1] = {locationModeCount};
+    int *numberRefs[1] = {&elevationTempM};
+    char *textRefs[5] = {};
+    int textSizes[5] = {};
+    int lineCount = 0;
+    int textRefCount = 0;
+
+    labels[lineCount] = "Mode";
+    types[lineCount++] = InfoChooser;
+
+    if (locationModeTemp == static_cast<int>(DEVICE_LOCATION_MODE_CITY))
+    {
+        labels[lineCount] = "Country";
+        types[lineCount++] = InfoText;
+        textRefs[textRefCount] = countryBuf;
+        textSizes[textRefCount++] = static_cast<int>(sizeof(countryBuf));
+
+        labels[lineCount] = "City";
+        types[lineCount++] = InfoText;
+        textRefs[textRefCount] = cityBuf;
+        textSizes[textRefCount++] = static_cast<int>(sizeof(cityBuf));
+    }
+    else if (locationModeTemp == static_cast<int>(DEVICE_LOCATION_MODE_ZIP))
+    {
+        labels[lineCount] = "Country";
+        types[lineCount++] = InfoText;
+        textRefs[textRefCount] = countryBuf;
+        textSizes[textRefCount++] = static_cast<int>(sizeof(countryBuf));
+
+        labels[lineCount] = "ZIP/Postal";
+        types[lineCount++] = InfoText;
+        textRefs[textRefCount] = postalBuf;
+        textSizes[textRefCount++] = static_cast<int>(sizeof(postalBuf));
+    }
+    else
+    {
+        labels[lineCount] = "Latitude";
+        types[lineCount++] = InfoText;
+        textRefs[textRefCount] = latBuf;
+        textSizes[textRefCount++] = static_cast<int>(sizeof(latBuf));
+
+        labels[lineCount] = "Longitude";
+        types[lineCount++] = InfoText;
+        textRefs[textRefCount] = lonBuf;
+        textSizes[textRefCount++] = static_cast<int>(sizeof(lonBuf));
+    }
+
+    labels[lineCount] = "Elevation (m)";
+    types[lineCount++] = InfoNumber;
+
+    labels[lineCount] = "Resolved";
+    types[lineCount++] = InfoText;
+    textRefs[textRefCount] = resolvedBuf;
+    textSizes[textRefCount++] = static_cast<int>(sizeof(resolvedBuf));
+
+    const int resolveLineIdx = lineCount;
+    labels[lineCount] = "Resolve & Save";
+    types[lineCount++] = InfoButton;
+
+    locationModal.setLines(labels, types, lineCount);
+    locationModal.setValueRefs(numberRefs, 1, chooserRefs, 1, chooserOpts, chooserCounts, textRefs, textRefCount, textSizes);
+    locationModal.setKeepOpenOnSelect(true);
 
     NumberFieldConfig elevationCfg;
     elevationCfg.step = 1;
@@ -258,30 +415,112 @@ void showDeviceLocationModal()
     elevationCfg.maxValue = 9000;
     elevationCfg.hasBounds = true;
     elevationCfg.accelerateOnHold = true;
-    locationModal.setNumberFieldConfig(2, elevationCfg);
+    locationModal.setNumberFieldConfig(resolveLineIdx - 1, elevationCfg);
 
-    locationModal.setCallback([](bool /*accepted*/, int) {
+    locationModal.setCallback([resolveLineIdx](bool accepted, int btnIdx) {
+        const int selectedLine = locationModal.getSelIndex();
+
+        if (!accepted || (btnIdx != resolveLineIdx && selectedLine != resolveLineIdx))
+            return;
+
+        deviceLocationMode = static_cast<DeviceLocationMode>(constrain(locationModeTemp, 0, locationModeCount - 1));
+        deviceLocationCountry = String(countryBuf);
+        deviceLocationCity = String(cityBuf);
+        deviceLocationPostalCode = String(postalBuf);
+        deviceLocationCountry.trim();
+        deviceLocationCity.trim();
+        deviceLocationPostalCode.trim();
+        if (deviceLocationMode == DEVICE_LOCATION_MODE_ZIP)
+            deviceLocationCity = "";
+        deviceLocationResolvedName = "";
+
         String latStr = String(latBuf);
         String lonStr = String(lonBuf);
         latStr.trim();
         lonStr.trim();
 
-        float lat = constrain(latStr.toFloat(), -90.0f, 90.0f);
-        float lon = constrain(lonStr.toFloat(), -180.0f, 180.0f);
-        noaaLatitude = lat;
-        noaaLongitude = lon;
+        if (deviceLocationMode == DEVICE_LOCATION_MODE_LAT_LON)
+        {
+            noaaLatitude = constrain(latStr.toFloat(), -90.0f, 90.0f);
+            noaaLongitude = constrain(lonStr.toFloat(), -180.0f, 180.0f);
+        }
+        else
+        {
+            noaaLatitude = 0.0f;
+            noaaLongitude = 0.0f;
+        }
+
         deviceElevationM = constrain(static_cast<float>(elevationTempM), -500.0f, 9000.0f);
         deviceElevationAuto = false;
 
-        saveNoaaSettings();
+        const bool wifiReady = (WiFi.status() == WL_CONNECTED);
+        bool resolved = false;
+        if (wifiReady && deviceLocationMode == DEVICE_LOCATION_MODE_ZIP)
+        {
+            float zipLat = 0.0f;
+            float zipLon = 0.0f;
+            String zipCity;
+            String zipResolved;
+            if (resolvePostalLocationLikeWebUi(deviceLocationPostalCode,
+                                               deviceLocationCountry,
+                                               zipLat,
+                                               zipLon,
+                                               zipCity,
+                                               zipResolved))
+            {
+                noaaLatitude = zipLat;
+                noaaLongitude = zipLon;
+                deviceLocationCity = zipCity;
+                deviceLocationResolvedName = zipResolved;
+                saveNoaaSettings();
+                if (tzAutoByLocation)
+                    applyTimezoneFromDeviceLocationCoordinates();
+                resolved = true;
+            }
+        }
+        if (!resolved)
+        {
+            saveNoaaSettings();
+            resolved = resolveDeviceLocationCoordinates(true);
+        }
         notifyNoaaSettingsChanged();
 
-        if (WiFi.status() == WL_CONNECTED && isDataSourceOpenMeteo())
+        if (!resolved && deviceLocationMode != DEVICE_LOCATION_MODE_LAT_LON)
+        {
+            wxv::notify::showNotification(wxv::notify::NotifyId::SaveFail, myRED, myWHITE, wifiReady ? "LOC FAIL" : "NO WIFI");
+        }
+        else
+        {
+            wxv::notify::showNotification(wxv::notify::NotifyId::SaveOk, myGREEN);
+        }
+
+        strncpy(resolvedBuf, deviceLocationDisplayResolvedName().c_str(), 95);
+        resolvedBuf[95] = '\0';
+
+        if (WiFi.status() == WL_CONNECTED &&
+            (isDataSourceOpenMeteo() || isDataSourceOwm()))
         {
             wxv::provider::fetchActiveProviderData();
         }
 
-        Serial.printf("[Location] lat=%.4f lon=%.4f elev=%.0fm\n", noaaLatitude, noaaLongitude, deviceElevationM);
+        if (deviceLocationMode == DEVICE_LOCATION_MODE_LAT_LON || resolved)
+        {
+            if (deviceLocationMode == DEVICE_LOCATION_MODE_ZIP && resolved)
+            {
+                requestDeviceLocationModalRefresh();
+                return;
+            }
+            closeLocationModalToPreviousMenu();
+        }
+
+        Serial.printf("[Location] mode=%s country='%s' city='%s' postal='%s' lat=%.4f lon=%.4f elev=%.0fm\n",
+                      deviceLocationModeLabel(deviceLocationMode),
+                      deviceLocationCountry.c_str(),
+                      deviceLocationCity.c_str(),
+                      deviceLocationPostalCode.c_str(),
+                      noaaLatitude,
+                      noaaLongitude,
+                      deviceElevationM);
     });
     locationModal.show();
 }

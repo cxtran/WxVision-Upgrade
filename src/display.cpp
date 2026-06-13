@@ -4781,6 +4781,14 @@ void fetchWeatherFromOWM(bool showBusy)
         selectedCountry = countryCode;
     }
 
+    String sharedCountry = deviceLocationCountry;
+    sharedCountry.trim();
+    sharedCountry.toUpperCase();
+    String sharedCity = deviceLocationCity;
+    sharedCity.trim();
+    String sharedPostal = deviceLocationPostalCode;
+    sharedPostal.trim();
+
     if (apiKey.isEmpty()) {
         Serial.println("[OWM] Missing API key or city; skip fetch");
         if (showedBusy) refreshVisibleScreen();
@@ -4793,8 +4801,15 @@ void fetchWeatherFromOWM(bool showBusy)
         (noaaLongitude >= -180.0f && noaaLongitude <= 180.0f) &&
         !(fabs(noaaLatitude) < 0.0001f && fabs(noaaLongitude) < 0.0001f);
 
-    if (!hasValidCoords && selectedCity.isEmpty()) {
-        Serial.println("[OWM] Missing city and invalid lat/lon; skip fetch");
+    const bool useSharedPostal = !hasValidCoords &&
+                                 deviceLocationMode == DEVICE_LOCATION_MODE_ZIP &&
+                                 sharedPostal.length() > 0;
+    const bool useSharedCity = !hasValidCoords &&
+                               deviceLocationMode == DEVICE_LOCATION_MODE_CITY &&
+                               sharedCity.length() > 0;
+
+    if (!hasValidCoords && !useSharedPostal && !useSharedCity && selectedCity.isEmpty()) {
+        Serial.println("[OWM] Missing location query and invalid lat/lon; skip fetch");
         if (showedBusy) refreshVisibleScreen();
         return;
     }
@@ -4802,10 +4817,22 @@ void fetchWeatherFromOWM(bool showBusy)
     // Minimal encoding for city names with spaces/commas
     selectedCity.replace(" ", "%20");
     selectedCity.replace(",", "%2C");
+    sharedCity.replace(" ", "%20");
+    sharedCity.replace(",", "%2C");
 
     String url = "http://api.openweathermap.org/data/2.5/weather?";
     if (hasValidCoords) {
         url += "lat=" + String(noaaLatitude, 4) + "&lon=" + String(noaaLongitude, 4);
+    } else if (useSharedPostal) {
+        url += "zip=" + sharedPostal;
+        if (!sharedCountry.isEmpty()) {
+            url += "," + sharedCountry;
+        }
+    } else if (useSharedCity) {
+        url += "q=" + sharedCity;
+        if (!sharedCountry.isEmpty()) {
+            url += "," + sharedCountry;
+        }
     } else {
         url += "q=" + selectedCity;
         if (!selectedCountry.isEmpty()) {
@@ -4852,6 +4879,16 @@ void fetchWeatherFromOWM(bool showBusy)
         String q;
         if (hasValidCoords) {
             q += "lat=" + String(noaaLatitude, 4) + "&lon=" + String(noaaLongitude, 4);
+        } else if (useSharedPostal) {
+            q += "zip=" + sharedPostal;
+            if (!sharedCountry.isEmpty()) {
+                q += "," + sharedCountry;
+            }
+        } else if (useSharedCity) {
+            q += "q=" + sharedCity;
+            if (!sharedCountry.isEmpty()) {
+                q += "," + sharedCountry;
+            }
         } else {
             q += "q=" + selectedCity;
             if (!selectedCountry.isEmpty()) {

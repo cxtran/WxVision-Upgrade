@@ -154,11 +154,15 @@ bool webServerIsRunning()
 
 namespace
 {
+static void refreshAppRuntimeState(bool force);
+
 volatile bool g_webPendingQuickRestore = false;
 volatile bool g_webPendingFactoryReset = false;
 volatile bool g_webPendingReboot = false;
 volatile uint32_t g_webRebootAtMs = 0;
 volatile bool g_rebootTaskScheduled = false;
+bool g_deferLocationResolveInWebRequest = false;
+volatile bool g_webLocationResolveRunning = false;
 
 volatile bool g_ntpSyncRunning = false;
 volatile bool g_ntpSyncLastOk = false;
@@ -509,6 +513,47 @@ struct SdUploadState
       file.close();
   }
 };
+
+void webLocationResolveTask(void *param)
+{
+  (void)param;
+  const bool ok = resolveDeviceLocationCoordinates(true);
+  if (!ok)
+  {
+    if (deviceLocationResolverSource.isEmpty())
+      deviceLocationResolverSource = "web-task";
+    if (deviceLocationResolverStage.isEmpty())
+      deviceLocationResolverStage = "task-fail";
+    saveNoaaSettings();
+  }
+  notifyNoaaSettingsChanged();
+  refreshAppRuntimeState(true);
+  broadcastAppSettingsUpdate("location");
+  g_webLocationResolveRunning = false;
+  vTaskDelete(nullptr);
+}
+
+bool scheduleWebLocationResolve()
+{
+  if (g_webLocationResolveRunning)
+    return true;
+
+  g_webLocationResolveRunning = true;
+  BaseType_t created = xTaskCreatePinnedToCore(
+      webLocationResolveTask,
+      "wxv-loc-resolve",
+      8192,
+      nullptr,
+      1,
+      nullptr,
+      0);
+  if (created != pdPASS)
+  {
+    g_webLocationResolveRunning = false;
+    return false;
+  }
+  return true;
+}
 } // namespace
 
 static bool queueNtpSyncTask();
@@ -931,8 +976,8 @@ static IndoorDerivedState buildIndoorDerivedState()
 
   if (!isnan(bmp280_pressure) && bmp280_pressure > 200.0f)
     state.pressureHpa = bmp280_pressure;
-  if (SCD40_co2 > 0)
-    state.co2ppm = static_cast<float>(SCD40_co2);
+  if (currentAirCo2Ppm() > 0)
+    state.co2ppm = static_cast<float>(currentAirCo2Ppm());
 
   state.co2Band = indoorBandFromCo2(state.co2ppm);
   state.tempBand = indoorBandFromTemp(state.tempC);
@@ -976,6 +1021,8 @@ static IndoorDerivedState buildIndoorDerivedState()
 
   if (!isnan(state.co2ppm))
   {
+    // In ENS160 mode this is estimated CO2 (eCO2), not direct NDIR CO2.
+    // We still apply the same UI thresholds so indoor guidance works in both modes.
     if (state.co2ppm <= 600.0f)
       state.freshness = "fresh";
     else if (state.co2ppm <= 900.0f)
@@ -988,28 +1035,28 @@ static IndoorDerivedState buildIndoorDerivedState()
       state.freshness = "poor";
   }
 
-  if (!scd40Ready)
+  if (!airSensorReady)
   {
     state.sensorStatus = "fault";
-    if (scd40LastError != 0)
-      state.sensorDetail = String("scd40 init/read error ") + String(scd40LastError);
+    if (airSensorLastError != 0)
+      state.sensorDetail = String(activeAirSensorShortName()) + " init/read error " + String(airSensorLastError);
     else
-      state.sensorDetail = "scd40 not ready";
+      state.sensorDetail = String(activeAirSensorShortName()) + " not ready";
   }
-  else if (scd40IsWarmingUp())
+  else if (airSensorIsWarmingUp())
   {
     state.sensorStatus = "warming";
-    state.sensorDetail = "scd40 warmup in progress";
+    state.sensorDetail = String(activeAirSensorShortName()) + " warmup in progress";
   }
-  else if (!scd40DataIsFresh())
+  else if (!airSensorDataIsFresh())
   {
     state.sensorStatus = "stale";
-    state.sensorDetail = "scd40 data older than 90 seconds";
+    state.sensorDetail = String(activeAirSensorShortName()) + " data older than 90 seconds";
   }
   else
   {
     state.sensorStatus = "fresh";
-    state.sensorDetail = "scd40 data fresh";
+    state.sensorDetail = String(activeAirSensorShortName()) + " data fresh";
   }
   if (!bmp280Ready)
   {
@@ -1019,8 +1066,8 @@ static IndoorDerivedState buildIndoorDerivedState()
       state.sensorDetail += "; ";
     state.sensorDetail += "bmp280 not ready";
   }
-  if (scd40LastSuccessMs != 0)
-    state.sensorAgeSec = static_cast<uint32_t>((millis() - scd40LastSuccessMs) / 1000UL);
+  if (airSensorLastSuccessMs != 0)
+    state.sensorAgeSec = static_cast<uint32_t>((millis() - airSensorLastSuccessMs) / 1000UL);
 
   const auto &log = getSensorLog();
   if (!isnan(state.co2ppm) && !log.empty())
@@ -1077,7 +1124,7 @@ static IndoorDerivedState buildIndoorDerivedState()
 
   if (strcmp(state.sensorStatus, "warming") == 0)
   {
-    state.summary = "CO2 sensor warming up";
+    state.summary = String(airSensorCo2Label()) + " sensor warming up";
     state.action = "Wait for a fresh baseline before trusting ventilation advice";
   }
   else if (strcmp(state.sensorStatus, "stale") == 0)
@@ -1087,10 +1134,10 @@ static IndoorDerivedState buildIndoorDerivedState()
   }
   else if (strcmp(state.sensorStatus, "fault") == 0)
   {
-    if (!bmp280Ready && !scd40Ready)
+    if (!bmp280Ready && !airSensorReady)
     {
       state.summary = "Indoor sensors fault detected";
-      state.action = "Inspect SCD40 and BMP280 wiring or power cycle the device";
+      state.action = String("Inspect ") + activeAirSensorShortName() + " and BMP280 wiring or power cycle the device";
     }
     else if (!bmp280Ready)
     {
@@ -1099,8 +1146,8 @@ static IndoorDerivedState buildIndoorDerivedState()
     }
     else
     {
-      state.summary = "CO2 sensor fault detected";
-      state.action = "Inspect the SCD40 wiring or power cycle the device";
+      state.summary = String(airSensorCo2Label()) + " sensor fault detected";
+      state.action = String("Inspect the ") + activeAirSensorShortName() + " wiring or power cycle the device";
     }
   }
   else if (!isnan(state.co2ppm) && state.co2ppm > 1200.0f)
@@ -1813,7 +1860,7 @@ static void refreshAppRuntimeState(bool force = false)
     next.indoor.ahtTempF = celsiusToFahrenheitValue(aht20_temp + tempOffset);
   if (!isnan(aht20_hum))
     next.indoor.ahtHumidity = static_cast<int>(roundf(constrain(aht20_hum + static_cast<float>(humOffset), 0.0f, 100.0f)));
-  next.indoor.co2ppm = (SCD40_co2 > 0) ? static_cast<int>(SCD40_co2) : 0;
+  next.indoor.co2ppm = (currentAirCo2Ppm() > 0) ? currentAirCo2Ppm() : 0;
   if (!isnan(bmp280_pressure))
     next.indoor.pressureInHg = hpaToInHgValue(bmp280_pressure);
   float luxNow = getLastCalibratedLux();
@@ -2563,12 +2610,26 @@ static void serializeAppNoaaSettings(JsonObject obj)
 
 static void serializeAppLocationSettings(JsonObject obj)
 {
+  obj["mode"] = static_cast<uint8_t>(deviceLocationMode);
+  obj["country"] = deviceLocationCountry;
+  obj["city"] = deviceLocationCity;
+  obj["postalCode"] = deviceLocationPostalCode;
+  obj["resolvedName"] = deviceLocationResolvedName;
+  obj["parsedLocality"] = deviceLocationParsedLocality;
+  obj["postalLabelLocality"] = deviceLocationPostalLabelLocality;
+  obj["reverseLocality"] = deviceLocationReverseLocality;
+  obj["resolverSource"] = deviceLocationResolverSource;
+  obj["resolverStage"] = deviceLocationResolverStage;
+  obj["resolverRawLabel"] = deviceLocationResolverRawLabel;
   obj["latitude"] = serialized(String(noaaLatitude, 4));
   obj["longitude"] = serialized(String(noaaLongitude, 4));
+  obj["elevationM"] = serialized(String(deviceElevationM, 0));
 }
 
 static void serializeAppDateTimeSettings(JsonObject obj)
 {
+  obj["timezoneMode"] = tzAutoByLocation ? 0 : 1;
+  obj["autoByLocation"] = tzAutoByLocation;
   obj["timezone"] = timezoneIsCustom() ? "" : currentTimezoneId();
   obj["tzOffset"] = tzOffset;
   obj["tzStandardOffset"] = tzStandardOffset;
@@ -2665,9 +2726,8 @@ static void serializeAppCloudSettings(JsonObject obj)
   obj["lastHeartbeatDetail"] = cloud.lastHeartbeatDetail;
 }
 
-static void serializeAppSettingsSection(JsonObject root, const char *section)
+static void serializeNamedAppSettingsSection(JsonObject obj, const char *section)
 {
-  JsonObject obj = root[section].to<JsonObject>();
   if (strcmp(section, "device") == 0)
     serializeAppDeviceSettings(obj);
   else if (strcmp(section, "units") == 0)
@@ -2696,6 +2756,12 @@ static void serializeAppSettingsSection(JsonObject root, const char *section)
     serializeAppMqttSettings(obj);
   else if (strcmp(section, "cloud") == 0)
     serializeAppCloudSettings(obj);
+}
+
+static void serializeAppSettingsSection(JsonObject root, const char *section)
+{
+  JsonObject obj = root[section].to<JsonObject>();
+  serializeNamedAppSettingsSection(obj, section);
 }
 
 static bool isKnownAppSettingsSection(const char *section)
@@ -3564,7 +3630,173 @@ static bool applyAppNoaaSettings(JsonObjectConst obj, JsonObject fieldErrors, Ap
 
 static bool applyAppLocationSettings(JsonObjectConst obj, JsonObject fieldErrors, AppSettingsDirtyFlags &dirty)
 {
-  return applyAppNoaaSettings(obj, fieldErrors, dirty);
+  if (obj.isNull())
+    return true;
+
+  const bool skipResolve = obj["skipResolve"].as<bool>();
+
+  if (!obj["mode"].isNull())
+  {
+    int value = obj["mode"].as<int>();
+    if (value < static_cast<int>(DEVICE_LOCATION_MODE_CITY) ||
+        value > static_cast<int>(DEVICE_LOCATION_MODE_LAT_LON))
+      setFieldError(fieldErrors, "mode", "must be 0 (city), 1 (zip), or 2 (lat/lon)");
+    else
+    {
+      deviceLocationMode = static_cast<DeviceLocationMode>(value);
+      dirty.noaa = true;
+    }
+  }
+  if (!obj["country"].isNull())
+  {
+    deviceLocationCountry = String(obj["country"] | "");
+    deviceLocationCountry.trim();
+    dirty.noaa = true;
+  }
+  if (!obj["city"].isNull())
+  {
+    deviceLocationCity = String(obj["city"] | "");
+    deviceLocationCity.trim();
+    dirty.noaa = true;
+  }
+  if (!obj["postalCode"].isNull())
+  {
+    deviceLocationPostalCode = String(obj["postalCode"] | "");
+    deviceLocationPostalCode.trim();
+    dirty.noaa = true;
+  }
+  if (!obj["latitude"].isNull())
+  {
+    float value = obj["latitude"].as<float>();
+    if (!isfinite(value) || value < -90.0f || value > 90.0f)
+      setFieldError(fieldErrors, "latitude", "must be between -90 and 90");
+    else
+    {
+      noaaLatitude = value;
+      dirty.noaa = true;
+    }
+  }
+  if (!obj["longitude"].isNull())
+  {
+    float value = obj["longitude"].as<float>();
+    if (!isfinite(value) || value < -180.0f || value > 180.0f)
+      setFieldError(fieldErrors, "longitude", "must be between -180 and 180");
+    else
+    {
+      noaaLongitude = value;
+      dirty.noaa = true;
+    }
+  }
+  if (!obj["elevationM"].isNull())
+  {
+    float value = obj["elevationM"].as<float>();
+    if (!isfinite(value) || value < -500.0f || value > 9000.0f)
+      setFieldError(fieldErrors, "elevationM", "must be between -500 and 9000");
+    else
+    {
+      deviceElevationM = value;
+      deviceElevationAuto = false;
+      dirty.noaa = true;
+    }
+  }
+  if (skipResolve && !obj["resolvedName"].isNull())
+  {
+    deviceLocationResolvedName = String(obj["resolvedName"] | "");
+    deviceLocationResolvedName.trim();
+  }
+
+  if (deviceLocationMode == DEVICE_LOCATION_MODE_CITY && deviceLocationCity.isEmpty())
+    setFieldError(fieldErrors, "city", "city is required in City mode");
+  if (deviceLocationMode == DEVICE_LOCATION_MODE_ZIP && deviceLocationPostalCode.isEmpty())
+    setFieldError(fieldErrors, "postalCode", "ZIP / postal code is required in ZIP mode");
+  if ((deviceLocationMode == DEVICE_LOCATION_MODE_CITY || deviceLocationMode == DEVICE_LOCATION_MODE_ZIP) &&
+      deviceLocationCountry.isEmpty())
+    setFieldError(fieldErrors, "country", "country is required in City and ZIP modes");
+  if (deviceLocationMode == DEVICE_LOCATION_MODE_LAT_LON && !deviceLocationCoordinatesValid())
+    setFieldError(fieldErrors, "latitude", "latitude and longitude are required in Lat / Lon mode");
+
+  if (fieldErrors.size() == 0 && dirty.noaa)
+  {
+    if (!skipResolve)
+    {
+      deviceLocationResolvedName = "";
+      deviceLocationParsedLocality = "";
+      deviceLocationPostalLabelLocality = "";
+      deviceLocationReverseLocality = "";
+      deviceLocationResolverSource = "";
+      deviceLocationResolverStage = "";
+      deviceLocationResolverRawLabel = "";
+    }
+    if (deviceLocationMode != DEVICE_LOCATION_MODE_LAT_LON)
+    {
+      if (!skipResolve)
+      {
+        noaaLatitude = 0.0f;
+        noaaLongitude = 0.0f;
+      }
+    }
+    if (skipResolve)
+    {
+      if (!deviceLocationCoordinatesValid())
+      {
+        setFieldError(fieldErrors, "resolve", "resolved latitude and longitude are invalid");
+      }
+      else
+      {
+        if (deviceLocationMode == DEVICE_LOCATION_MODE_ZIP)
+        {
+          refineDeviceLocationResolvedNameFromPostal(deviceLocationResolvedName);
+          if (deviceLocationResolverStage == "postal-openmeteo-label")
+            deviceLocationResolverStage = "client-postal-openmeteo-label";
+          else if (deviceLocationResolverStage == "postal-nominatim-label")
+            deviceLocationResolverStage = "client-postal-nominatim-label";
+          else if (deviceLocationResolverStage == "postal-reverse-label")
+            deviceLocationResolverStage = "client-postal-reverse-label";
+        }
+
+        if (deviceLocationResolvedName.isEmpty())
+        {
+          if (deviceLocationMode == DEVICE_LOCATION_MODE_CITY)
+            deviceLocationResolvedName = deviceLocationCity;
+          else if (deviceLocationMode == DEVICE_LOCATION_MODE_ZIP)
+            deviceLocationResolvedName = deviceLocationPostalCode + (deviceLocationCountry.isEmpty() ? "" : ", " + deviceLocationCountry);
+          else
+            deviceLocationResolvedName = String(noaaLatitude, 4) + ", " + String(noaaLongitude, 4);
+        }
+        if (deviceLocationParsedLocality.isEmpty())
+          deviceLocationParsedLocality = deviceLocationCity;
+        if (deviceLocationPostalLabelLocality.isEmpty())
+          deviceLocationPostalLabelLocality = deviceLocationCity;
+        if (deviceLocationResolverSource.isEmpty())
+          deviceLocationResolverSource = "web-client";
+        if (deviceLocationResolverStage.isEmpty())
+          deviceLocationResolverStage = "client-resolved";
+        deviceLocationResolverRawLabel = deviceLocationResolvedName;
+      }
+    }
+    else if (g_deferLocationResolveInWebRequest)
+    {
+      deviceLocationResolverSource = "web-task";
+      deviceLocationResolverStage = g_webLocationResolveRunning ? "already-running" : "queued";
+      if (!scheduleWebLocationResolve())
+      {
+        deviceLocationResolverStage = "queue-fail";
+        setFieldError(fieldErrors, "resolve", "device could not queue the location resolve task");
+      }
+    }
+    else if (!resolveDeviceLocationCoordinates(false))
+    {
+      setFieldError(fieldErrors,
+                    "resolve",
+                    (deviceLocationMode == DEVICE_LOCATION_MODE_LAT_LON)
+                        ? "device could not resolve the location name from latitude / longitude"
+                        : ((WiFi.status() == WL_CONNECTED)
+                               ? "device could not resolve that city / ZIP"
+                               : "WiFi is required to resolve city / ZIP mode"));
+    }
+  }
+
+  return fieldErrors.size() == 0;
 }
 
 static bool applyAppDateTimeSettings(JsonObjectConst obj, JsonObject fieldErrors, AppSettingsDirtyFlags &dirty)
@@ -3572,8 +3804,26 @@ static bool applyAppDateTimeSettings(JsonObjectConst obj, JsonObject fieldErrors
   if (obj.isNull())
     return true;
 
+  int timezoneMode = tzAutoByLocation ? 0 : 1;
+  if (!obj["timezoneMode"].isNull())
+  {
+    timezoneMode = obj["timezoneMode"].as<int>();
+  }
+  else if (!obj["autoByLocation"].isNull())
+  {
+    timezoneMode = obj["autoByLocation"].as<bool>() ? 0 : 1;
+  }
+  if (timezoneMode < 0 || timezoneMode > 1)
+  {
+    setFieldError(fieldErrors, "timezoneMode", "must be 0 (auto) or 1 (manual)");
+    return false;
+  }
+
+  setTimezoneAutoByLocation(timezoneMode == 0);
+  dirty.dateTime = true;
+
   bool timezoneUpdated = false;
-  if (!obj["timezone"].isNull())
+  if (timezoneMode == 1 && !obj["timezone"].isNull())
   {
     String value = obj["timezone"].as<String>();
     value.trim();
@@ -3605,7 +3855,7 @@ static bool applyAppDateTimeSettings(JsonObjectConst obj, JsonObject fieldErrors
       }
     }
   }
-  if (!timezoneUpdated && !obj["tzOffset"].isNull())
+  if (timezoneMode == 1 && !timezoneUpdated && !obj["tzOffset"].isNull())
   {
     int offset = obj["tzOffset"].as<int>();
     if (offset < -720 || offset > 840)
@@ -3662,6 +3912,31 @@ static bool applyAppDateTimeSettings(JsonObjectConst obj, JsonObject fieldErrors
       host = "pool.ntp.org";
     setNtpServerFromHostString(host);
     dirty.dateTime = true;
+  }
+
+  if (timezoneMode == 0)
+  {
+    applyTimezoneFromDeviceLocationCoordinates();
+  }
+
+  if (!obj["epoch"].isNull())
+  {
+    long epoch = obj["epoch"].as<long>();
+    if (epoch <= 0)
+    {
+      setFieldError(fieldErrors, "epoch", "must be a valid Unix timestamp");
+    }
+    else
+    {
+      const DateTime manualUtc(static_cast<uint32_t>(epoch));
+      if (!rtcReady)
+        rtcReady = rtc.begin();
+      if (rtcReady)
+        rtc.adjust(manualUtc);
+      setSystemTimeFromDateTime(manualUtc);
+      updateTimezoneOffsetWithUtc(manualUtc);
+      dirty.dateTime = true;
+    }
   }
 
   return fieldErrors.size() == 0;
@@ -4190,10 +4465,21 @@ static String buildStatusJsonPayload()
     doc["ahtHumidityRaw"] = ahtHumidityCal;
     doc["ahtHumiditySensor"] = aht20_hum;
   }
-  doc["indoorTempSource"] = indoorTempHumidityUsingFallback() ? "AHT20 fallback" : "SCD40";
-  doc["indoorHumiditySource"] = indoorTempHumidityUsingFallback() ? "AHT20 fallback" : "SCD40";
-  if (SCD40_co2 > 0) {
-    doc["co2"] = SCD40_co2;
+  doc["indoorTempSource"] = currentIndoorTemperatureSourceLabel();
+  doc["indoorHumiditySource"] = currentIndoorHumiditySourceLabel();
+  doc["airSensorSource"] = activeAirSensorLongName();
+  doc["co2Label"] = airSensorCo2Label();
+  if (currentAirCo2Ppm() > 0) {
+    if (airSensorUsesEstimatedCo2())
+      doc["eco2"] = currentAirCo2Ppm();
+    else
+      doc["co2"] = currentAirCo2Ppm();
+  }
+  if (currentAirTvocPpb() >= 0) {
+    doc["tvoc"] = currentAirTvocPpb();
+  }
+  if (currentAirQualityIndex() >= 0) {
+    doc["airQualityIndex"] = currentAirQualityIndex();
   }
 
   if (!isnan(bmp280_pressure)) {
@@ -4669,6 +4955,12 @@ static const char *screenModeLabel(ScreenMode mode)
     return "Wind Direction";
   case SCREEN_ENV_INDEX:
     return "Air Quality";
+  case SCREEN_INDOOR_ENV:
+    return "Indoor Environment";
+  case SCREEN_INDOOR_AIR:
+    return "Indoor Air";
+  case SCREEN_INDOOR_STATUS:
+    return "Indoor Status";
   case SCREEN_TEMP_HISTORY:
   case SCREEN_HUM_HISTORY:
   case SCREEN_CO2_HISTORY:
@@ -4853,6 +5145,7 @@ void webTick()
     factoryReset();
     return;
   }
+
 }
 
 bool webServerIsRunning()
@@ -6231,6 +6524,8 @@ void setupWebServer() {
         o["city"]      = info.city;
         o["country"]   = info.country;
         o["offset"]    = info.offsetMinutes;
+        o["latitude"]  = info.latitude;
+        o["longitude"] = info.longitude;
         o["label"]     = timezoneLabelAt(i);
         o["supportsDst"] = timezoneSupportsDst(i);
       }
@@ -6246,9 +6541,10 @@ void setupWebServer() {
     doc["epoch"]     = (long)currentEpoch();  // <- RTC
     doc["tzOffset"]  = tzOffset;
     doc["tzStdOffset"] = tzStandardOffset;
-    doc["tzName"]    = timezoneIsCustom() ? "" : currentTimezoneId();
-    doc["tzAutoDst"] = tzAutoDst;
-    int currentIdx = timezoneCurrentIndex();
+      doc["tzName"]    = timezoneIsCustom() ? "" : currentTimezoneId();
+      doc["tzAutoDst"] = tzAutoDst;
+      doc["tzAutoByLocation"] = tzAutoByLocation;
+      int currentIdx = timezoneCurrentIndex();
     bool hasSelection = currentIdx >= 0;
     if (hasSelection)
     {
@@ -6604,7 +6900,10 @@ void setupWebServer() {
         JsonObject fieldErrors = errorDoc.to<JsonObject>();
         AppSettingsDirtyFlags dirty;
         AppSettingsSnapshot snapshot = captureAppSettingsSnapshot(section);
+        const bool deferLocationResolve = (strcmp(section, "location") == 0);
+        g_deferLocationResolveInWebRequest = deferLocationResolve;
         applyAppSettingsSection(section, doc.as<JsonObjectConst>(), fieldErrors, dirty);
+        g_deferLocationResolveInWebRequest = false;
         if (fieldErrors.size() != 0) {
           sendAppValidationError(req, fieldErrors);
           return;
@@ -6619,6 +6918,8 @@ void setupWebServer() {
         resp["saved"] = true;
         resp["applied"] = true;
         resp["section"] = section;
+        JsonObject responseData = resp["data"].to<JsonObject>();
+        serializeNamedAppSettingsSection(responseData, section);
         String payload;
         serializeJson(resp, payload);
         req->send(200, "application/json", payload);

@@ -191,6 +191,82 @@ function timeStringToMinutes(str, fallback){
   return h * 60 + m;
 }
 
+function applyLocationModeUI(){
+  var modeEl = byId('deviceLocationMode');
+  if (!modeEl) return;
+  var mode = parseInt(modeEl.value, 10);
+  if (!isFinite(mode) || mode < 0 || mode > 2) mode = 2;
+  var activeToken = mode === 0 ? 'city' : (mode === 1 ? 'zip' : 'latlon');
+  var modeRows = document.querySelectorAll('[data-location-mode]');
+  var latEl = byId('deviceLat');
+  var lonEl = byId('deviceLon');
+
+  Array.prototype.forEach.call(modeRows, function(row){
+    var tokens = String(row.getAttribute('data-location-mode') || '')
+      .split(/\s+/)
+      .filter(function(token){ return !!token; });
+    row.style.display = (tokens.indexOf(activeToken) >= 0) ? '' : 'none';
+  });
+  if (latEl) latEl.disabled = mode !== 2;
+  if (lonEl) lonEl.disabled = mode !== 2;
+}
+
+function clearLocationFormForModeChange(){
+  var ids = [
+    'deviceLocationCountry',
+    'deviceLocationCity',
+    'deviceLocationPostal',
+    'deviceLat',
+    'deviceLon',
+    'deviceResolvedName',
+    'deviceParsedLocality',
+    'devicePostalLabelLocality',
+    'deviceReverseLocality',
+    'deviceResolverSource',
+    'deviceResolverStage',
+    'deviceResolverRawLabel'
+  ];
+  ids.forEach(function(id){
+    var el = byId(id);
+    if (!el) return;
+    el.value = '';
+  });
+  setMsg('saveLocationMsg', '', true);
+}
+
+function applyLocationSettingsToForm(s){
+  if (!s || typeof s !== 'object') return;
+  var modeEl = byId('deviceLocationMode');
+  if (modeEl && typeof s.mode !== 'undefined') modeEl.value = String(s.mode);
+  var countryEl = byId('deviceLocationCountry');
+  if (countryEl && typeof s.country !== 'undefined') countryEl.value = s.country || '';
+  var cityEl = byId('deviceLocationCity');
+  if (cityEl && typeof s.city !== 'undefined') cityEl.value = s.city || '';
+  var postalEl = byId('deviceLocationPostal');
+  if (postalEl && typeof s.postalCode !== 'undefined') postalEl.value = s.postalCode || '';
+  var latEl = byId('deviceLat');
+  if (latEl && typeof s.latitude !== 'undefined' && s.latitude !== null) latEl.value = s.latitude;
+  var lonEl = byId('deviceLon');
+  if (lonEl && typeof s.longitude !== 'undefined' && s.longitude !== null) lonEl.value = s.longitude;
+  var elevEl = byId('deviceElevationM');
+  if (elevEl && typeof s.elevationM !== 'undefined' && s.elevationM !== null) elevEl.value = s.elevationM;
+  var resolvedEl = byId('deviceResolvedName');
+  if (resolvedEl && typeof s.resolvedName !== 'undefined') resolvedEl.value = s.resolvedName || '';
+  var parsedEl = byId('deviceParsedLocality');
+  if (parsedEl && typeof s.parsedLocality !== 'undefined') parsedEl.value = s.parsedLocality || '';
+  var postalLabelEl = byId('devicePostalLabelLocality');
+  if (postalLabelEl && typeof s.postalLabelLocality !== 'undefined') postalLabelEl.value = s.postalLabelLocality || '';
+  var reverseEl = byId('deviceReverseLocality');
+  if (reverseEl && typeof s.reverseLocality !== 'undefined') reverseEl.value = s.reverseLocality || '';
+  var resolverSourceEl = byId('deviceResolverSource');
+  if (resolverSourceEl && typeof s.resolverSource !== 'undefined') resolverSourceEl.value = s.resolverSource || '';
+  var resolverStageEl = byId('deviceResolverStage');
+  if (resolverStageEl && typeof s.resolverStage !== 'undefined') resolverStageEl.value = s.resolverStage || '';
+  var resolverRawLabelEl = byId('deviceResolverRawLabel');
+  if (resolverRawLabelEl && typeof s.resolverRawLabel !== 'undefined') resolverRawLabelEl.value = s.resolverRawLabel || '';
+  applyLocationModeUI();
+}
+
 function sendRemoteCommand(action, attempt){
   if (attempt === void 0) attempt = 0;
   if (!action) return;
@@ -1144,6 +1220,7 @@ var activeSettingsTabId = '';
 var secondarySettingsLoaded = false;
 var secondarySettingsLoading = false;
 var lastSettingsTimeSnapshot = null;
+var lastDateTimeSettingsSnapshot = null;
 
 const COUNTRY_OPTIONS = [
   { label: 'Vietnam (VN)', code: 'VN' },
@@ -1356,12 +1433,21 @@ function ensureSecondarySettingsData(forceReload){
       populateWorldCustomTzSelect();
       applyTimezoneSelection(lastSettingsTimeSnapshot);
       return fetch('/worldtime.json', { wxvSkipWait: true, cache: 'no-store' })
-        .then(function(r){ return r.ok ? r.json() : { ids: [] }; })
-        .catch(function(){ return { ids: [] }; });
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .catch(function(){ return null; })
+        .then(function(legacyWorldTime){
+          return fetch('/api/app/settings/world-time', { wxvSkipWait: true, cache: 'no-store' })
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .catch(function(){ return null; })
+            .then(function(appWorldTime){
+              return appWorldTime || legacyWorldTime || { ids: [] };
+            });
+        });
     })
     .then(function(worldtime){
       renderWorldTimeSettings(worldtime || { ids: [] });
       secondarySettingsLoaded = true;
+      applyTimezoneModeUI();
       applyAutoDstAvailability();
     })
     .catch(function(err){
@@ -1494,10 +1580,18 @@ function applyAutoThemeUI(){
 }
 
 function applyAutoDstAvailability(){
+  var tzModeEl = document.getElementById('tzMode');
+  var autoMode = tzModeEl && parseInt(tzModeEl.value, 10) === 0;
   var tzSel = document.getElementById('tzSelect');
   var autoDstEl = document.getElementById('autoDst');
   var autoDstHelpEl = document.getElementById('autoDstHelp');
   if (!tzSel || !autoDstEl) return;
+  if (autoMode){
+    autoDstEl.disabled = true;
+    autoDstEl.title = 'Managed automatically from Device Location';
+    if (autoDstHelpEl) autoDstHelpEl.textContent = 'Timezone and DST are managed automatically from Device Location.';
+    return;
+  }
   var idx = tzSel.selectedIndex;
   var supports = false;
   if (idx >= 0 && idx < tzList.length){
@@ -1572,12 +1666,18 @@ function loadAll(background){
     return fetch('/time.json', fetchOpts)
       .then(function(r){ return r.json(); })
       .catch(function(){ return {epoch:0,tzOffset:0,tzName:'Custom',dateFmt:0,ntpServer:'pool.ntp.org'}; })
-      .then(function(t){ return { s: s, t: t }; });
+      .then(function(t){
+        return fetch('/api/app/settings/datetime', fetchOpts)
+          .then(function(r){ return r.ok ? r.json() : null; })
+          .catch(function(){ return null; })
+          .then(function(dt){ return { s: s, t: t, dt: dt || {} }; });
+      });
   })
   .then(function(results){
     if (loadToken !== settingsLoadToken) return;
-    var s = results.s, t = results.t;
+    var s = results.s, t = results.t, dt = results.dt || {};
     lastSettingsTimeSnapshot = t;
+    lastDateTimeSettingsSnapshot = dt;
 
     var wifiSSIDEl = document.getElementById('wifiSSID');
     if (wifiSSIDEl) wifiSSIDEl.value = s.wifiSSID || '';
@@ -1759,28 +1859,30 @@ function loadAll(background){
       if (nEn) nEn.value = s.noaa.enabled ? '1' : '0';
       var nSource = document.getElementById('noaaSource');
       if (nSource) nSource.value = (typeof s.noaa.source === 'number') ? String(s.noaa.source) : '0';
-      var nLat = document.getElementById('deviceLat');
-      if (nLat) nLat.value = (typeof s.noaa.lat === 'number') ? s.noaa.lat : 0;
-      var nLon = document.getElementById('deviceLon');
-      if (nLon) nLon.value = (typeof s.noaa.lon === 'number') ? s.noaa.lon : 0;
     }
 
     currentEpoch = t.epoch || Math.floor(Date.now()/1000);
     tzOffset = (typeof t.tzOffset !== 'undefined' ? t.tzOffset : 0);
     var dfEl = document.getElementById('dateFmt');
-    if (dfEl) dfEl.value = (typeof t.dateFmt !== 'undefined' ? t.dateFmt : 0);
-    applyNtpFields(s);
+    if (dfEl) dfEl.value = (typeof dt.dateFormat !== 'undefined' ? dt.dateFormat : (typeof t.dateFmt !== 'undefined' ? t.dateFmt : 0));
+    applyNtpFields(dt);
     setManualDateTimeFields(currentEpoch, tzOffset);
 
-    applyTimezoneSelection(t);
+    var tzModeEl = document.getElementById('tzMode');
+    if (tzModeEl) tzModeEl.value = (dt.autoByLocation || dt.timezoneMode === 0 || t.tzAutoByLocation) ? '0' : '1';
+    applyTimezoneSelection({
+      tzName: (typeof dt.timezone !== 'undefined') ? dt.timezone : t.tzName,
+      tzOffset: (typeof dt.tzOffset !== 'undefined') ? dt.tzOffset : t.tzOffset
+    });
     var tzNameTag = document.getElementById('tzNameTag');
-    if (tzNameTag) { tzNameTag.textContent = 'TZ: ' + (t.tzLabel || t.tzName || 'Custom'); }
+    if (tzNameTag) { tzNameTag.textContent = 'TZ: ' + (t.tzLabel || dt.timezone || t.tzName || 'Custom'); }
     var tzOffsetTag = document.getElementById('tzOffsetTag');
     if (tzOffsetTag) tzOffsetTag.textContent = fmtUtc(tzOffset);
     var autoDstEl = document.getElementById('autoDst');
     if (autoDstEl) {
-      autoDstEl.value = (t.tzAutoDst ? '1' : '0');
+      autoDstEl.value = ((typeof dt.autoDst !== 'undefined' ? dt.autoDst : t.tzAutoDst) ? '1' : '0');
     }
+    applyTimezoneModeUI();
     applyAutoDstAvailability();
 
     startMs = Date.now();
@@ -1796,6 +1898,7 @@ function loadAll(background){
     if (activeSettingsTabId === 'card-time' || activeSettingsTabId === 'card-worldtime') {
       ensureSecondarySettingsData();
     }
+    loadLocationSettings(loadToken, fetchOpts);
   });
 }
 
@@ -1805,6 +1908,39 @@ function setCurrentLuxLabel(value){
   var luxVal = Number(value);
   var luxText = (isFinite(luxVal)) ? luxVal.toFixed(1) : '--';
   luxLabel.textContent = 'Current: ' + luxText;
+}
+
+async function loadLocationSettings(loadToken, fetchOpts){
+  try {
+    var res = await fetch('/api/app/settings/location', fetchOpts);
+    if (!res.ok) throw new Error('location unavailable');
+    var s = await res.json();
+    if (loadToken !== settingsLoadToken) return;
+    applyLocationSettingsToForm(s);
+  } catch (err) {
+    console.warn('Unable to load location settings', err);
+  }
+}
+
+function applyTimezoneModeUI(){
+  var modeEl = document.getElementById('tzMode');
+  if (!modeEl) return;
+  var mode = parseInt(modeEl.value, 10);
+  if (!isFinite(mode) || mode < 0 || mode > 1) mode = 1;
+  var autoMode = mode === 0;
+  var tzSel = document.getElementById('tzSelect');
+  var autoDstEl = document.getElementById('autoDst');
+  var statusEl = document.getElementById('tzAutoStatus');
+  if (tzSel) {
+    tzSel.disabled = autoMode;
+    tzSel.title = autoMode ? 'Timezone is managed automatically from Device Location' : '';
+  }
+  if (statusEl) {
+    statusEl.value = autoMode
+      ? 'Auto mode uses resolved Device Location coordinates to select timezone.'
+      : 'Manual mode uses the selected timezone from the list below.';
+  }
+  applyAutoDstAvailability();
 }
 
 function refreshCurrentLuxFromStatus(){
@@ -2047,6 +2183,15 @@ function readSettingsForm() {
         lat: parseFloat(byId('deviceLat')?.value ?? 0) || 0,
         lon: parseFloat(byId('deviceLon')?.value ?? 0) || 0
       },
+      location: {
+        mode: +(byId('deviceLocationMode')?.value ?? 2),
+        country: (byId('deviceLocationCountry')?.value || '').trim(),
+        city: (byId('deviceLocationCity')?.value || '').trim(),
+        postalCode: (byId('deviceLocationPostal')?.value || '').trim(),
+        latitude: parseFloat(byId('deviceLat')?.value ?? 0) || 0,
+        longitude: parseFloat(byId('deviceLon')?.value ?? 0) || 0,
+        elevationM: parseFloat(byId('deviceElevationM')?.value ?? 0) || 0
+      },
       forecastUi: {
         linesPerDay: (function(){
           var v = parseInt(byId('forecastLinesPerDay')?.value ?? 3, 10);
@@ -2202,8 +2347,138 @@ async function saveLocationSettingsWeb(event){
   if (event && typeof event.preventDefault === 'function') {
     event.preventDefault();
   }
-  const payload = pickSettings(readSettingsForm(), ['noaa']);
-  await submitSettings(payload, 'saveLocationMsg');
+  const payload = pickSettings(readSettingsForm(), ['location']);
+  try {
+    var loc = payload.location || {};
+    if (loc.mode === 0 || loc.mode === 1) {
+      var resolved = await resolveLocationInBrowser(loc);
+      loc.latitude = resolved.latitude;
+      loc.longitude = resolved.longitude;
+      loc.resolvedName = resolved.resolvedName;
+      loc.skipResolve = true;
+      if (loc.mode === 0) {
+        loc.city = resolved.city || loc.city;
+      } else if (loc.mode === 1) {
+        loc.city = resolved.city || '';
+      }
+    }
+    const res = await fetch('/api/app/settings/location', {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json' },
+      body: JSON.stringify(loc)
+    });
+    if (!res.ok) {
+      let message = 'Save failed.';
+      const resClone = res.clone();
+      try {
+        const err = await res.json();
+        if (err && err.fieldErrors) {
+          message =
+            err.fieldErrors.resolve ||
+            err.fieldErrors.city ||
+            err.fieldErrors.postalCode ||
+            err.fieldErrors.country ||
+            err.fieldErrors.latitude ||
+            err.error ||
+            message;
+        } else if (err && err.error) {
+          message = err.error;
+        }
+      } catch (_) {
+        const text = await resClone.text();
+        if (text) message = text;
+      }
+      setMsg('saveLocationMsg', message, false);
+      return false;
+    }
+    const result = await res.json().catch(function(){ return null; });
+    if (result && result.data) {
+      applyLocationSettingsToForm(result.data);
+    }
+    setMsg(
+      'saveLocationMsg',
+      (result && result.data && result.data.resolvedName)
+        ? ('Resolved: ' + result.data.resolvedName)
+        : 'Saved.',
+      true
+    );
+    loadAll(true);
+    window.setTimeout(function(){ loadAll(true); }, 1200);
+    return true;
+  } catch (err) {
+    console.error('Location save failed', err);
+    setMsg('saveLocationMsg', 'Network error', false);
+    return false;
+  }
+}
+
+async function resolveLocationInBrowser(loc){
+  var mode = parseInt(loc && loc.mode, 10);
+  var country = String((loc && loc.country) || '').trim();
+  if (mode === 1) {
+    var postal = String((loc && loc.postalCode) || '').trim();
+    if (!postal) throw new Error('ZIP / postal code is required');
+    var upperCountry = country.toUpperCase();
+    if (upperCountry === 'US') {
+      var zpUrl = 'https://api.zippopotam.us/us/' + encodeURIComponent(postal);
+      var zpRes = await fetch(zpUrl, { cache: 'no-store' });
+      if (!zpRes.ok) throw new Error('ZIP not found');
+      var zpData = await zpRes.json();
+      var zpPlaces = zpData && Array.isArray(zpData.places) ? zpData.places : [];
+      var zpItem = zpPlaces.length ? zpPlaces[0] : null;
+      if (!zpItem) throw new Error('ZIP not found');
+      var zpCity = String(zpItem['place name'] || '').trim();
+      return {
+        latitude: Number(zpItem.latitude),
+        longitude: Number(zpItem.longitude),
+        city: zpCity,
+        resolvedName: zpCity ? (zpCity + ', US') : 'US'
+      };
+    }
+
+    var zipUrl = 'https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(postal);
+    if (country) zipUrl += '&countryCode=' + encodeURIComponent(country);
+    var zipRes = await fetch(zipUrl, { cache: 'no-store' });
+    if (!zipRes.ok) throw new Error('ZIP resolve failed');
+    var zipData = await zipRes.json();
+    var zipItem = zipData && Array.isArray(zipData.results) ? zipData.results[0] : null;
+    if (!zipItem) throw new Error('ZIP not found');
+    var zipCity = String(zipItem.name || '').trim();
+    var zipCountry = String(zipItem.country_code || country || '').trim().toUpperCase();
+    return {
+      latitude: Number(zipItem.latitude),
+      longitude: Number(zipItem.longitude),
+      city: zipCity,
+      resolvedName: zipCity && zipCountry ? (zipCity + ', ' + zipCountry) : zipCity
+    };
+  }
+
+  if (mode === 0) {
+    var city = String((loc && loc.city) || '').trim();
+    if (!city) throw new Error('City is required');
+    var cityUrl = 'https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(city);
+    if (country) cityUrl += '&countryCode=' + encodeURIComponent(country);
+    var cityRes = await fetch(cityUrl, { cache: 'no-store' });
+    if (!cityRes.ok) throw new Error('City resolve failed');
+    var cityData = await cityRes.json();
+    var cityItem = cityData && Array.isArray(cityData.results) ? cityData.results[0] : null;
+    if (!cityItem) throw new Error('City not found');
+    var resolvedCity = String(cityItem.name || city).trim();
+    var resolvedCountry = String(cityItem.country_code || country || '').trim().toUpperCase();
+    return {
+      latitude: Number(cityItem.latitude),
+      longitude: Number(cityItem.longitude),
+      city: resolvedCity,
+      resolvedName: resolvedCity && resolvedCountry ? (resolvedCity + ', ' + resolvedCountry) : resolvedCity
+    };
+  }
+
+  return {
+    latitude: Number(loc.latitude),
+    longitude: Number(loc.longitude),
+    city: String(loc.city || '').trim(),
+    resolvedName: String(loc.resolvedName || '').trim()
+  };
 }
 
 async function saveForecastUiSettingsWeb(event){
@@ -2235,11 +2510,11 @@ async function saveWorldTimeSettingsWeb(event){
   try {
     var autoCycleEl = document.getElementById('worldTimeAutoCycle');
     var autoCycle = autoCycleEl ? (parseInt(autoCycleEl.value, 10) === 1) : true;
-    const res = await fetch('/worldtime', {
+    const res = await fetch('/api/app/settings/world-time', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
       body: JSON.stringify({
-        ids: checked,
+        items: checked.map(function(id){ return { timezone: id }; }),
         autoCycle: autoCycle,
         customCities: customPayload
       })
@@ -2371,51 +2646,101 @@ function renderWorldCustomCities(){
   renderWorldTimeItems();
 }
 
-function addWorldCustomCityWeb(event){
+function haversineKm(lat1, lon1, lat2, lon2){
+  var toRad = Math.PI / 180;
+  var dLat = (lat2 - lat1) * toRad;
+  var dLon = (lon2 - lon1) * toRad;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return 6371 * c;
+}
+
+function nearestTimezoneIdForCoords(lat, lon){
+  var bestId = '';
+  var bestDist = Infinity;
+  (tzList || []).forEach(function(tz){
+    var tzLat = Number(tz && tz.latitude);
+    var tzLon = Number(tz && tz.longitude);
+    if (!isFinite(tzLat) || !isFinite(tzLon)) return;
+    var dist = haversineKm(lat, lon, tzLat, tzLon);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestId = String(tz.id || '');
+    }
+  });
+  return bestId;
+}
+
+async function resolveTimezoneIdForCoords(lat, lon){
+  var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(String(lat)) +
+            '&longitude=' + encodeURIComponent(String(lon)) +
+            '&current=temperature_2m&timezone=auto';
+  try {
+    var res = await fetch(url, { cache: 'no-store' });
+    if (res.ok) {
+      var data = await res.json();
+      var tzId = String((data && data.timezone) || '').trim();
+      if (tzId) return tzId;
+    }
+  } catch (_) {}
+  return nearestTimezoneIdForCoords(lat, lon);
+}
+
+async function addWorldCustomCityWeb(event){
   if (event && typeof event.preventDefault === 'function') {
     event.preventDefault();
   }
-  var nameEl = document.getElementById('worldCustomName');
-  var latEl = document.getElementById('worldCustomLat');
-  var lonEl = document.getElementById('worldCustomLon');
-  var tzEl = document.getElementById('worldCustomTz');
-  var name = (nameEl && nameEl.value ? nameEl.value : '').trim();
-  var lat = parseFloat(latEl && latEl.value);
-  var lon = parseFloat(lonEl && lonEl.value);
-  var tzId = (tzEl && tzEl.value) ? String(tzEl.value) : '';
-
-  if (!name) {
-    setMsg('saveWorldTimeMsg', 'Custom city name required.', false);
-    return;
-  }
-  if (!isFinite(lat) || lat < -90 || lat > 90 || !isFinite(lon) || lon < -180 || lon > 180) {
-    setMsg('saveWorldTimeMsg', 'Invalid lat/lon.', false);
-    return;
-  }
-  if (!tzId) {
-    setMsg('saveWorldTimeMsg', 'Timezone required.', false);
+  var modeEl = document.getElementById('worldResolveMode');
+  var countryEl = document.getElementById('worldResolveCountry');
+  var queryEl = document.getElementById('worldResolveQuery');
+  var resultEl = document.getElementById('worldResolveResult');
+  var mode = parseInt(modeEl && modeEl.value, 10);
+  if (!isFinite(mode) || mode < 0 || mode > 1) mode = 0;
+  var country = (countryEl && countryEl.value ? countryEl.value : '').trim();
+  var query = (queryEl && queryEl.value ? queryEl.value : '').trim();
+  if (!query) {
+    setMsg('saveWorldTimeMsg', mode === 0 ? 'City is required.' : 'ZIP / postal code is required.', false);
     return;
   }
 
-  var tzLabel = '';
-  for (var i = 0; i < tzList.length; i++) {
-    if ((tzList[i].id || '') === tzId) {
-      tzLabel = tzList[i].label || tzList[i].city || tzId;
-      break;
+  try {
+    var resolved = await resolveLocationInBrowser({
+      mode: mode,
+      country: country,
+      city: mode === 0 ? query : '',
+      postalCode: mode === 1 ? query : ''
+    });
+    var tzId = await resolveTimezoneIdForCoords(resolved.latitude, resolved.longitude);
+    if (!tzId) {
+      setMsg('saveWorldTimeMsg', 'Unable to determine timezone for resolved city.', false);
+      return;
     }
+    var tzLabel = tzId;
+    for (var i = 0; i < tzList.length; i++) {
+      if ((tzList[i].id || '') === tzId) {
+        tzLabel = tzList[i].label || tzList[i].city || tzId;
+        break;
+      }
+    }
+    if (resultEl) {
+      resultEl.value = (resolved.resolvedName || query) + ' • ' + tzLabel;
+    }
+    worldTimeCustomCities.push({
+      name: String(resolved.resolvedName || query).trim(),
+      lat: Number(resolved.latitude),
+      lon: Number(resolved.longitude),
+      tzId: tzId,
+      tzLabel: tzLabel,
+      enabled: true
+    });
+    renderWorldTimeItems();
+    updateWorldTimeSelectedCount();
+    setMsg('saveWorldTimeMsg', 'City resolved and added. Save World Time to persist it.', true);
+  } catch (err) {
+    setMsg('saveWorldTimeMsg', err && err.message ? err.message : 'City resolve failed.', false);
   }
-  worldTimeCustomCities.push({
-    name: name,
-    lat: lat,
-    lon: lon,
-    tzId: tzId,
-    tzLabel: tzLabel,
-    enabled: true
-  });
-  if (nameEl) nameEl.value = '';
-  if (latEl) latEl.value = '';
-  if (lonEl) lonEl.value = '';
-  renderWorldTimeItems();
 }
 
 async function runSystemAction(action, msgId){
@@ -2462,14 +2787,30 @@ function renderWorldTimeSettings(worldTimeData){
       if (id) selectedSet.add(String(id));
     });
   }
+  if (worldTimeData && Array.isArray(worldTimeData.items)) {
+    worldTimeData.items.forEach(function(item){
+      var id = item && (item.timezone || item.id);
+      if (id) selectedSet.add(String(id));
+    });
+  }
   worldTimeSelectedIds = Array.from(selectedSet);
   worldTimeCustomCities = Array.isArray(worldTimeData && worldTimeData.customCities) ? worldTimeData.customCities.map(function(c){
+    var tzId = c && (c.tzId || c.timezone) ? String(c.tzId || c.timezone) : '';
+    var tzLabel = c && c.tzLabel ? String(c.tzLabel) : '';
+    if (!tzLabel && tzId) {
+      for (var i = 0; i < tzList.length; i++) {
+        if ((tzList[i].id || '') === tzId) {
+          tzLabel = tzList[i].label || tzList[i].city || tzId;
+          break;
+        }
+      }
+    }
     return {
       name: c && c.name ? String(c.name) : '',
       lat: (c && typeof c.lat !== 'undefined') ? Number(c.lat) : NaN,
       lon: (c && typeof c.lon !== 'undefined') ? Number(c.lon) : NaN,
-      tzId: c && c.tzId ? String(c.tzId) : '',
-      tzLabel: c && c.tzLabel ? String(c.tzLabel) : '',
+      tzId: tzId,
+      tzLabel: tzLabel,
       enabled: c && c.enabled === false ? false : true
     };
   }) : [];
@@ -2537,18 +2878,30 @@ function parseManualToEpoch() {
 function saveTimeSettings(opts){
   opts = opts || {};
   var withEpoch = opts.withEpoch || false;
+  var tzModeEl = document.getElementById('tzMode');
+  var timezoneMode = tzModeEl ? parseInt(tzModeEl.value, 10) : 1;
+  if (!isFinite(timezoneMode) || timezoneMode < 0 || timezoneMode > 1) timezoneMode = 1;
   var tzSelect = document.getElementById('tzSelect');
   var tzName = tzSelect ? tzSelect.value : '';
   var dateFmt = +document.getElementById('dateFmt').value;
   var autoDstEl = document.getElementById('autoDst');
   var autoDstEnabled = !!(autoDstEl && !autoDstEl.disabled && autoDstEl.value === '1');
-  var body = { tzName: tzName, dateFmt: dateFmt, autoDst: autoDstEnabled };
+  var ntpPresetEl = document.getElementById('ntpPreset');
+  var ntpCustomEl = document.getElementById('ntpCustom');
+  var ntpServer = (ntpCustomEl && ntpCustomEl.value ? ntpCustomEl.value : '') || (ntpPresetEl ? ntpPresetEl.value : 'pool.ntp.org');
+  var body = {
+    timezoneMode: timezoneMode,
+    timezone: timezoneMode === 1 ? tzName : '',
+    dateFormat: dateFmt,
+    autoDst: autoDstEnabled,
+    ntpServer: ntpServer
+  };
   if (withEpoch) {
     var epoch = parseManualToEpoch();
     if (!epoch) { setMsg('saveTimeMsg','Invalid manual date/time',false); return; }
-    body.epoch = epoch; // always UTC now
+    body.epoch = epoch;
   }
-  fetch('/time', {
+  fetch('/api/app/settings/datetime', {
     method:'POST',
     headers: { 'Content-Type':'application/json' },
     body: JSON.stringify(body)
@@ -2599,6 +2952,11 @@ window.addEventListener('load', function(){
     if (btn) btn.addEventListener('click', saveNoaaSettingsWeb);
     btn = document.getElementById('btnSaveLocation');
     if (btn) btn.addEventListener('click', saveLocationSettingsWeb);
+    var locationModeEl = document.getElementById('deviceLocationMode');
+    if (locationModeEl) locationModeEl.addEventListener('change', function(){
+      clearLocationFormForModeChange();
+      applyLocationModeUI();
+    });
     btn = document.getElementById('btnSaveForecastUi');
     if (btn) btn.addEventListener('click', saveForecastUiSettingsWeb);
     btn = document.getElementById('btnSaveWorldTime');
@@ -2641,6 +2999,8 @@ window.addEventListener('load', function(){
     if (btn) btn.addEventListener('click', function(){saveTimeSettings({withEpoch:true});});
     btn = document.getElementById('btnSyncNTP');
     if (btn) btn.addEventListener('click', syncNTP);
+    var tzModeEl = document.getElementById('tzMode');
+    if (tzModeEl) tzModeEl.addEventListener('change', applyTimezoneModeUI);
     var tzSelectEl = document.getElementById('tzSelect');
     if (tzSelectEl) tzSelectEl.addEventListener('change', applyAutoDstAvailability);
     var countrySelectEl = document.getElementById('owmCountryIndex');

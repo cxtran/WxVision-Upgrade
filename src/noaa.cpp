@@ -91,6 +91,12 @@ static bool noaaCoordsValid(float lat, float lon)
 
 static bool resolveNoaaCoordinates(float &lat, float &lon)
 {
+    if (!noaaCoordsValid(noaaLatitude, noaaLongitude) &&
+        deviceLocationMode != DEVICE_LOCATION_MODE_LAT_LON)
+    {
+        resolveDeviceLocationCoordinates(true);
+    }
+
     if (noaaCoordsValid(noaaLatitude, noaaLongitude))
     {
         lat = noaaLatitude;

@@ -448,7 +448,7 @@ void drawClockScreen()
     const int clearHeight = (eqDotY + dotRadius) - clearTop + 1;
     dma_display->fillRect(co2DotX - dotRadius - 1, clearTop, dotDiameter + 2, clearHeight, myBLACK);
 
-    float co2Raw = (SCD40_co2 > 0) ? static_cast<float>(SCD40_co2) : NAN;
+    float co2Raw = (currentAirCo2Ppm() > 0) ? static_cast<float>(currentAirCo2Ppm()) : NAN;
     float humiditySource = currentIndoorHumidityPercent();
     float pressure = (!isnan(bmp280_pressure) && bmp280_pressure > 200.0f) ? bmp280_pressure : NAN;
 

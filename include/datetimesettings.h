@@ -8,6 +8,7 @@
 extern int tzOffset;             // Effective offset from UTC (minutes), includes DST when active
 extern int tzStandardOffset;     // Base offset without DST (minutes)
 extern bool tzAutoDst;           // true if automatic DST adjustment enabled
+extern bool tzAutoByLocation;    // true if timezone follows resolved device location
 extern int fmt24;                // 0 = 12h, 1 = 24h
 extern int dateFmt;              // 0 = YYYY-MM-DD, etc.
 extern bool hourlyTimeAnnouncementEnabled;
@@ -74,6 +75,7 @@ bool timezoneIsCustom();
 void selectTimezoneByIndex(int index);
 void setCustomTimezoneOffset(int offsetMinutes);
 void setTimezoneAutoDst(bool enable);
+void setTimezoneAutoByLocation(bool enable);
 int timezoneOffsetForUtc(const DateTime& utc);
 int timezoneOffsetForUtcAtIndex(int index, const DateTime& utc);
 int timezoneOffsetForLocal(const DateTime& local);

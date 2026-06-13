@@ -1012,15 +1012,15 @@ namespace wxv::announce
 
         bool internalSensorFailureActive()
         {
-            const bool scd40Fault = !scd40Ready || (!scd40IsWarmingUp() && !scd40DataIsFresh(180000UL));
-            return scd40Fault || !bmp280Ready;
+            const bool airSensorFault = !airSensorReady || (!airSensorIsWarmingUp() && !airSensorDataIsFresh(180000UL));
+            return airSensorFault || !bmp280Ready;
         }
 
         bool internalCo2AlertActive()
         {
             return envAlertCo2Enabled &&
-                   SCD40_co2 > 0 &&
-                   static_cast<float>(SCD40_co2) >= static_cast<float>(envAlertCo2Threshold);
+                   currentAirCo2Ppm() > 0 &&
+                   static_cast<float>(currentAirCo2Ppm()) >= static_cast<float>(envAlertCo2Threshold);
         }
 
         bool internalTempAlertActive()
@@ -1138,14 +1138,15 @@ namespace wxv::announce
 
         bool queueIndoorCo2Phrase()
         {
-            if (SCD40_co2 == 0)
+            const int co2Ppm = currentAirCo2Ppm();
+            if (co2Ppm <= 0)
             {
-                g_lastStatus = "indoor co2 unavailable";
+                g_lastStatus = airSensorUsesEstimatedCo2() ? "indoor eco2 unavailable" : "indoor co2 unavailable";
                 return false;
             }
 
             enqueueOptionalClip("/audio/common/indoor.wav");
-            return queueCo2Phrase(static_cast<float>(SCD40_co2));
+            return queueCo2Phrase(static_cast<float>(co2Ppm));
         }
 
         bool queueIndoorSensorSummaryPhrase()

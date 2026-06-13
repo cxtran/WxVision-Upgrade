@@ -8,6 +8,33 @@
 #define DEBUG false
 
 //==========================
+// Air Sensor Selection
+//==========================
+#ifndef USE_SCD40_SENSOR
+#define USE_SCD40_SENSOR 1
+#endif
+
+#ifndef USE_ENS160_SENSOR
+#define USE_ENS160_SENSOR 0
+#endif
+
+#ifndef USE_AHT20_SENSOR
+#define USE_AHT20_SENSOR 1
+#endif
+
+#ifndef USE_BMP280_SENSOR
+#define USE_BMP280_SENSOR 1
+#endif
+
+#if USE_SCD40_SENSOR && USE_ENS160_SENSOR
+#error "Only one CO2/air-quality sensor can be enabled: SCD40 or ENS160, not both."
+#endif
+
+#if !USE_SCD40_SENSOR && !USE_ENS160_SENSOR
+#error "One sensor must be enabled: SCD40 or ENS160."
+#endif
+
+//==========================
 // Time Settings
 //==========================
 #define NTP_SERVER "pool.ntp.org"

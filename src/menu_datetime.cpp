@@ -13,6 +13,7 @@
 
 extern int dtYear, dtMonth, dtDay, dtHour, dtMinute, dtSecond;
 extern int dtTimezoneIndex;
+extern int dtTimezoneMode;
 extern int dtManualOffset;
 extern int dtFmt24;
 extern int dtDateFmt;
@@ -47,6 +48,7 @@ void showDateTimeModal()
         tzCount = 31;
 
     int currentIndex = timezoneCurrentIndex();
+    dtTimezoneMode = tzAutoByLocation ? 0 : 1;
     dtManualOffset = tzStandardOffset;
     dtAutoDst = tzAutoDst ? 1 : 0;
     if (currentIndex >= 0 && currentIndex < static_cast<int>(tzCount))
@@ -92,6 +94,7 @@ void showDateTimeModal()
     static const char *fmt24Opts[] = {"12h", "24h"};
     static const char *dateFmtOpts[] = {"YYYY-MM-DD", "MM/DD/YYYY", "DD/MM/YYYY"};
     static const char *autoDstOpts[] = {"Off", "On"};
+    static const char *timezoneModeOpts[] = {"Auto", "Manual"};
     static const char *hourlySoundOpts[1 + wxv::audio::kChimeCatalogCount];
     hourlySoundOpts[0] = "Time Only";
     for (size_t i = 0; i < wxv::audio::chimeCount(); ++i)
@@ -153,6 +156,8 @@ void showDateTimeModal()
     lines[lineIdx] = localSummary;
     types[lineIdx++] = InfoLabel;
 
+    lines[lineIdx] = "Timezone Mode";
+    types[lineIdx++] = InfoChooser;
     lines[lineIdx] = "Timezone";
     types[lineIdx++] = InfoChooser;
     lines[lineIdx] = "Manual Offset (min)";
@@ -191,14 +196,14 @@ void showDateTimeModal()
 
     int *intRefs[] = {&dtManualOffset, &dtYear, &dtMonth, &dtDay, &dtHour,
                       &dtMinute, &dtSecond};
-    int *chooserRefs[] = {&dtTimezoneIndex, &dtAutoDst, &dtFmt24, &dtHourlyAnnounce, &dtHourlySoundMode, &dtDateFmt, &dtNtpPreset};
-    const char *const *chooserOptPtrs[] = {timezoneOptions, autoDstOpts, fmt24Opts, autoDstOpts, hourlySoundOpts, dateFmtOpts, ntpPresetOptions};
-    int chooserOptCounts[] = {timezoneChooserCount, 2, 2, 2, static_cast<int>(wxv::audio::chimeCount()) + 1, 3, NTP_PRESET_CUSTOM + 1};
+    int *chooserRefs[] = {&dtTimezoneMode, &dtTimezoneIndex, &dtAutoDst, &dtFmt24, &dtHourlyAnnounce, &dtHourlySoundMode, &dtDateFmt, &dtNtpPreset};
+    const char *const *chooserOptPtrs[] = {timezoneModeOpts, timezoneOptions, autoDstOpts, fmt24Opts, autoDstOpts, hourlySoundOpts, dateFmtOpts, ntpPresetOptions};
+    int chooserOptCounts[] = {2, timezoneChooserCount, 2, 2, 2, static_cast<int>(wxv::audio::chimeCount()) + 1, 3, NTP_PRESET_CUSTOM + 1};
     char *textRefs[] = {ntpServerBuf};
     int textSizes[] = {64};
 
     dateModal.setLines(lines, types, lineIdx);
-    dateModal.setValueRefs(intRefs, 7, chooserRefs, 7,
+    dateModal.setValueRefs(intRefs, 7, chooserRefs, 8,
                            chooserOptPtrs, chooserOptCounts,
                            textRefs, 1, textSizes);
     dateModal.clearNumberFieldConfigs();
@@ -257,15 +262,24 @@ void showDateTimeModal()
 
             dtManualOffset = constrain(dtManualOffset, -720, 840);
             dtTimezoneIndex = constrain(dtTimezoneIndex, 0, tzCountInt);
+            dtTimezoneMode = constrain(dtTimezoneMode, 0, 1);
             bool useCustomTz = (dtTimezoneIndex == tzCountInt);
 
-            if (useCustomTz)
+            if (dtTimezoneMode == 0)
             {
+                setTimezoneAutoByLocation(true);
+                applyTimezoneFromDeviceLocationCoordinates();
+                dtAutoDst = tzAutoDst ? 1 : 0;
+            }
+            else if (useCustomTz)
+            {
+                setTimezoneAutoByLocation(false);
                 setCustomTimezoneOffset(dtManualOffset);
                 dtAutoDst = 0;
             }
             else
             {
+                setTimezoneAutoByLocation(false);
                 selectTimezoneByIndex(dtTimezoneIndex);
                 dtManualOffset = tzStandardOffset;
                 dtAutoDst = tzAutoDst ? 1 : 0;
@@ -322,6 +336,7 @@ void showDateTimeModal()
 
         clampDateTimeFields(dtYear, dtMonth, dtDay, dtHour, dtMinute, dtSecond);
         dtManualOffset = constrain(dtManualOffset, -720, 840);
+        dtTimezoneMode = constrain(dtTimezoneMode, 0, 1);
 
         int tzCountInt = static_cast<int>(timezoneCount());
         if (tzCountInt > 31)
@@ -329,13 +344,20 @@ void showDateTimeModal()
         dtTimezoneIndex = constrain(dtTimezoneIndex, 0, tzCountInt);
         bool useCustomTz = (dtTimezoneIndex == tzCountInt);
 
-        if (useCustomTz)
+        if (dtTimezoneMode == 0)
         {
+            setTimezoneAutoByLocation(true);
+            applyTimezoneFromDeviceLocationCoordinates();
+        }
+        else if (useCustomTz)
+        {
+            setTimezoneAutoByLocation(false);
             setCustomTimezoneOffset(dtManualOffset);
             dtAutoDst = 0;
         }
         else
         {
+            setTimezoneAutoByLocation(false);
             selectTimezoneByIndex(dtTimezoneIndex);
             dtManualOffset = tzStandardOffset;
             dtAutoDst = tzAutoDst ? 1 : 0;

@@ -258,7 +258,7 @@ float currentPressureHpa()
 
 int currentCo2Ppm()
 {
-    return (SCD40_co2 > 0) ? static_cast<int>(SCD40_co2) : -1;
+    return currentAirCo2Ppm();
 }
 
 float currentAmbientLightLux()
@@ -598,7 +598,7 @@ void mqttPublishDiscovery()
     if (mqttPublishHumidity)
         publishSensorDiscovery(kDiscHumidity, "Humidity", "wxvision_humidity", kHumidityStateTopic, "%", "humidity", "measurement");
     if (mqttPublishCO2)
-        publishSensorDiscovery(kDiscCo2, "CO2", "wxvision_co2", kCo2StateTopic, "ppm", "carbon_dioxide", "measurement");
+        publishSensorDiscovery(kDiscCo2, airSensorCo2Label(), "wxvision_co2", kCo2StateTopic, "ppm", "carbon_dioxide", "measurement");
     if (mqttPublishPressure)
         publishSensorDiscovery(kDiscPressure, "Pressure", "wxvision_pressure", kPressureStateTopic, "hPa", "atmospheric_pressure", "measurement");
     if (mqttPublishLight)
