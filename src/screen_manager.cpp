@@ -25,6 +25,9 @@ extern ScreenMode currentScreen;
 extern InfoScreen udpScreen;
 extern InfoScreen lightningScreen;
 extern InfoScreen forecastScreen;
+extern InfoScreen indoorEnvScreen;
+extern InfoScreen indoorAirScreen;
+extern InfoScreen indoorStatusScreen;
 extern InfoScreen envQualityScreen;
 extern InfoScreen currentCondScreen;
 extern InfoScreen hourlyScreen;
@@ -407,7 +410,23 @@ void enterScreen(ScreenMode mode)
         showWindDirectionScreen();
         break;
     case SCREEN_ENV_INDEX:
-        showEnvironmentalQualityScreen();
+        resetIndoorAirSectionPage();
+        refreshIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_ENV:
+        currentScreen = SCREEN_ENV_INDEX;
+        setIndoorAirSectionPageForScreen(SCREEN_INDOOR_ENV);
+        refreshIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_AIR:
+        currentScreen = SCREEN_ENV_INDEX;
+        setIndoorAirSectionPageForScreen(SCREEN_INDOOR_AIR);
+        refreshIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_STATUS:
+        currentScreen = SCREEN_ENV_INDEX;
+        setIndoorAirSectionPageForScreen(SCREEN_INDOOR_STATUS);
+        refreshIndoorAirSectionScreen();
         break;
     case SCREEN_TEMP_HISTORY:
     case SCREEN_HUM_HISTORY:
@@ -507,7 +526,16 @@ void renderScreenContents(ScreenMode mode)
         showWindDirectionScreen();
         break;
     case SCREEN_ENV_INDEX:
-        envQualityScreen.tick();
+        tickIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_ENV:
+        tickIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_AIR:
+        tickIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_STATUS:
+        tickIndoorAirSectionScreen();
         break;
     case SCREEN_TEMP_HISTORY:
     case SCREEN_HUM_HISTORY:
@@ -1071,7 +1099,22 @@ void refreshVisibleScreen()
         showWindDirectionScreen();
         break;
     case SCREEN_ENV_INDEX:
-        showEnvironmentalQualityScreen();
+        refreshIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_ENV:
+        currentScreen = SCREEN_ENV_INDEX;
+        setIndoorAirSectionPageForScreen(SCREEN_INDOOR_ENV);
+        refreshIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_AIR:
+        currentScreen = SCREEN_ENV_INDEX;
+        setIndoorAirSectionPageForScreen(SCREEN_INDOOR_AIR);
+        refreshIndoorAirSectionScreen();
+        break;
+    case SCREEN_INDOOR_STATUS:
+        currentScreen = SCREEN_ENV_INDEX;
+        setIndoorAirSectionPageForScreen(SCREEN_INDOOR_STATUS);
+        refreshIndoorAirSectionScreen();
         break;
     case SCREEN_TEMP_HISTORY:
     case SCREEN_HUM_HISTORY:

@@ -25,6 +25,12 @@ enum DataSourceType : uint8_t {
     DATA_SOURCE_OPEN_METEO = 3
 };
 
+enum DeviceLocationMode : uint8_t {
+    DEVICE_LOCATION_MODE_CITY = 0,
+    DEVICE_LOCATION_MODE_ZIP = 1,
+    DEVICE_LOCATION_MODE_LAT_LON = 2
+};
+
 // --- Device ---
 extern int dayFormat;        // 0 = MM/DD/YYYY, 1 = DD/MM/YYYY
 extern int dataSource;       // see DataSourceType
@@ -42,6 +48,17 @@ extern bool alarmOneShotPending[3];
 extern bool noaaAlertsEnabled;
 extern float noaaLatitude;
 extern float noaaLongitude;
+extern DeviceLocationMode deviceLocationMode;
+extern String deviceLocationCountry;
+extern String deviceLocationCity;
+extern String deviceLocationPostalCode;
+extern String deviceLocationResolvedName;
+extern String deviceLocationParsedLocality;
+extern String deviceLocationPostalLabelLocality;
+extern String deviceLocationReverseLocality;
+extern String deviceLocationResolverSource;
+extern String deviceLocationResolverStage;
+extern String deviceLocationResolverRawLabel;
 extern float deviceElevationM;
 extern bool deviceElevationAuto;
 extern NoaaFetchSource noaaFetchSource;
@@ -131,6 +148,28 @@ void saveAlarmSettings();
 void saveNoaaSettings();
 float calculateElevationFromPressureHpa(float pressureHpa);
 bool tryAutoSetDeviceElevationFromPressure();
+bool deviceLocationCoordinatesValid();
+bool resolveDeviceLocationCoordinates(bool persist = true);
+bool refineDeviceLocationResolvedNameFromPostal(String &resolvedName);
+bool resolvePostalLocationLikeWebUi(const String &postal,
+                                    const String &country,
+                                    float &latOut,
+                                    float &lonOut,
+                                    String &cityOut,
+                                    String &resolvedOut);
+bool resolveWorldTimeLocation(DeviceLocationMode mode,
+                              const String &country,
+                              const String &city,
+                              const String &postal,
+                              float &latOut,
+                              float &lonOut,
+                              String &resolvedNameOut,
+                              int &tzIndexOut);
+String deviceLocationDisplayResolvedName();
+bool refreshDeviceLocationZipDisplayName();
+void serviceDeviceLocationZipRefresh(bool wifiConnected);
+bool applyTimezoneFromDeviceLocationCoordinates();
+const char *deviceLocationModeLabel(DeviceLocationMode mode);
 void saveMqttSettings();
 void saveCloudSettings();
 

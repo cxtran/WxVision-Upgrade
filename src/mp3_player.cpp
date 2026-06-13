@@ -127,19 +127,55 @@ namespace wxv::audio
             return ext != nullptr && strcasecmp(ext, ".mp3") == 0;
         }
 
-        bool collectMp3InDir(File &dir, Mp3PathList &paths, size_t maxCount, uint8_t depth)
+        bool appendMp3Path(const char *entryPath,
+                           Mp3PathList *dynamicPaths,
+                           char (*boundedPaths)[kSdMp3PathMaxLen],
+                           size_t maxCount,
+                           size_t &count)
+        {
+            if (entryPath == nullptr || entryPath[0] == '\0' || count >= maxCount)
+            {
+                return count >= maxCount;
+            }
+
+            if (boundedPaths != nullptr)
+            {
+                strlcpy(boundedPaths[count], entryPath, kSdMp3PathMaxLen);
+            }
+            else if (dynamicPaths != nullptr)
+            {
+                dynamicPaths->push_back(String(entryPath));
+            }
+
+            ++count;
+            return count >= maxCount;
+        }
+
+        bool collectMp3InDir(File &dir,
+                             Mp3PathList *dynamicPaths,
+                             char (*boundedPaths)[kSdMp3PathMaxLen],
+                             size_t maxCount,
+                             size_t &count,
+                             uint8_t depth)
         {
             if (!dir || !dir.isDirectory())
             {
                 return false;
             }
 
+            uint16_t entriesVisited = 0;
             File entry = dir.openNextFile();
             while (entry)
             {
+                ++entriesVisited;
+                if ((entriesVisited % 8U) == 0U)
+                {
+                    delay(0);
+                }
+
                 if (entry.isDirectory())
                 {
-                    if (depth > 0 && collectMp3InDir(entry, paths, maxCount, depth - 1))
+                    if (depth > 0 && collectMp3InDir(entry, dynamicPaths, boundedPaths, maxCount, count, depth - 1))
                     {
                         entry.close();
                         return true;
@@ -155,13 +191,11 @@ namespace wxv::audio
 
                     if (entryPath != nullptr && entryPath[0] != '\0')
                     {
-                        paths.push_back(String(entryPath));
-                    }
-
-                    if (paths.size() >= maxCount)
-                    {
-                        entry.close();
-                        return true;
+                        if (appendMp3Path(entryPath, dynamicPaths, boundedPaths, maxCount, count))
+                        {
+                            entry.close();
+                            return true;
+                        }
                     }
                 }
 
@@ -187,7 +221,15 @@ namespace wxv::audio
             return 0;
         }
 
-        File root = SD.open("/Audio/music");
+        File root = SD.open("/mp3");
+        if (!root)
+        {
+            root = SD.open("/MP3");
+        }
+        if (!root)
+        {
+            root = SD.open("/Audio/music");
+        }
         if (!root)
         {
             root = SD.open("/");
@@ -197,9 +239,51 @@ namespace wxv::audio
             return 0;
         }
 
-        collectMp3InDir(root, paths, maxCount, 8);
+        size_t count = 0;
+        collectMp3InDir(root, &paths, nullptr, maxCount, count, 8);
         root.close();
         return paths.size();
+    }
+
+    size_t listSdMp3FilesBounded(char (*paths)[kSdMp3PathMaxLen], size_t maxCount)
+    {
+        if (paths == nullptr || maxCount == 0)
+        {
+            return 0;
+        }
+
+        for (size_t i = 0; i < maxCount; ++i)
+        {
+            paths[i][0] = '\0';
+        }
+
+        if (!wxv::storage::isMounted() && !wxv::storage::begin())
+        {
+            return 0;
+        }
+
+        File root = SD.open("/mp3");
+        if (!root)
+        {
+            root = SD.open("/MP3");
+        }
+        if (!root)
+        {
+            root = SD.open("/Audio/music");
+        }
+        if (!root)
+        {
+            root = SD.open("/");
+        }
+        if (!root)
+        {
+            return 0;
+        }
+
+        size_t count = 0;
+        collectMp3InDir(root, nullptr, paths, maxCount, count, 8);
+        root.close();
+        return count;
     }
 
     bool testSdFileRead(const String &path, size_t &bytesRead, String &status, size_t probeBytes)

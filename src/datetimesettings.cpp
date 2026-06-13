@@ -19,6 +19,7 @@
 int tzOffset = 0;      // Effective offset (minutes)
 int tzStandardOffset = 0; // Base offset without DST (minutes)
 bool tzAutoDst = false;
+bool tzAutoByLocation = false;
 static bool s_tzAutoDstPreferred = false;
 int fmt24 = wxv::defaults::toStorage(wxv::defaults::kDefaults.timeFormat);
 int dateFmt = wxv::defaults::kDefaults.dateFormatStorage;
@@ -390,6 +391,11 @@ void setTimezoneAutoDst(bool enable)
     updateTimezoneOffsetInternal(nullptr);
 }
 
+void setTimezoneAutoByLocation(bool enable)
+{
+    tzAutoByLocation = enable;
+}
+
 int timezoneOffsetForUtc(const DateTime& utc)
 {
     int offset = tzStandardOffset;
@@ -640,6 +646,7 @@ void loadDateTimeSettings()
     hourlyTimeAnnouncementEnabled = prefs.getBool("hourAnnounce", false);
     hourlyAnnouncementSoundMode = prefs.getInt("hourAnnSound", 0);
     bool storedAutoDst = prefs.getBool("tz_dst_auto", false);
+    bool storedAutoByLocation = prefs.getBool("tz_loc_auto", false);
     ntpServerPreset = prefs.getInt("ntp_preset", -1);
     String savedHost = prefs.getString("ntp_host", wxv::defaults::kDefaults.ntpServer2);
     String storedName = prefs.getString("tz_name", "");
@@ -685,6 +692,7 @@ void loadDateTimeSettings()
     }
 
     s_tzAutoDstPreferred = storedAutoDst;
+    tzAutoByLocation = storedAutoByLocation;
     if (tzSelectedIndex < 0)
     {
         tzAutoDst = false;
@@ -749,6 +757,7 @@ void saveDateTimeSettings()
     prefs.putInt("tz_offset", tzOffset);
     prefs.putInt("tz_std", tzStandardOffset);
     prefs.putBool("tz_dst_auto", s_tzAutoDstPreferred);
+    prefs.putBool("tz_loc_auto", tzAutoByLocation);
     prefs.putString("tz_name", timezoneIsCustom() ? "" : tzName);
     prefs.putInt("date_fmt", dateFmt);
     prefs.putInt("time_24h", fmt24);

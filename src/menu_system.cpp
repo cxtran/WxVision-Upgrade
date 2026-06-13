@@ -3,6 +3,7 @@
 #include <SPIFFS.h>
 #include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
+#include <memory>
 #include <vector>
 
 #include "menu.h"
@@ -13,15 +14,20 @@
 #include "cloud_manager.h"
 #include "device_identity.h"
 #include "audio_announcer.h"
+#include "input_manager.h"
 #include "mp3_player.h"
+#include "psram_utils.h"
 #include "sd_card.h"
 
 namespace
 {
-Mp3PathList g_sdMp3Paths;
+constexpr size_t kSdMp3MenuFileLimit = 64;
+using SdMp3PathBuffer = char[kSdMp3MenuFileLimit][wxv::audio::kSdMp3PathMaxLen];
+std::unique_ptr<SdMp3PathBuffer, decltype(&wxv::memory::freeCaps)> g_sdMp3Paths{nullptr, &wxv::memory::freeCaps};
 String g_selectedSdMp3Path;
 size_t g_sdMp3Page = 0;
 size_t g_currentSdMp3Index = 0;
+size_t g_sdMp3Count = 0;
 bool g_sdMp3PlaybackUiActive = false;
 bool g_sdMp3VolumeDirty = false;
 constexpr size_t kSdMp3PageSize = 14;
@@ -41,6 +47,42 @@ String mp3DisplayName(const String &path)
         name = path;
     }
     return name;
+}
+
+bool ensureSdMp3PathBuffer()
+{
+    if (g_sdMp3Paths)
+    {
+        return true;
+    }
+
+    void *buffer = nullptr;
+    const size_t bytes = sizeof(SdMp3PathBuffer);
+    if (psramFound())
+    {
+        buffer = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (buffer == nullptr)
+    {
+        buffer = heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
+    }
+    if (buffer == nullptr)
+    {
+        return false;
+    }
+
+    memset(buffer, 0, bytes);
+    g_sdMp3Paths.reset(static_cast<SdMp3PathBuffer *>(buffer));
+    return true;
+}
+
+String sdMp3PathAt(size_t index)
+{
+    if (!g_sdMp3Paths || index >= g_sdMp3Count)
+    {
+        return String();
+    }
+    return String((*g_sdMp3Paths)[index]);
 }
 
 const char *sdMp3ModeName()
@@ -74,9 +116,16 @@ void beginSdMp3ListLoad()
 
     delay(30);
 
-    if (g_sdMp3Paths.empty())
+    if (g_sdMp3Count == 0)
     {
-        wxv::audio::listSdMp3Files(g_sdMp3Paths, 512);
+        if (!ensureSdMp3PathBuffer())
+        {
+            showSectionHeading("MP3 MEM ERR", nullptr, 1200);
+            pendingModalFn = showSystemModal;
+            pendingModalTime = millis() + 1210UL;
+            return;
+        }
+        g_sdMp3Count = wxv::audio::listSdMp3FilesBounded(*g_sdMp3Paths, kSdMp3MenuFileLimit);
     }
 
     showSdMp3ListModal();
@@ -108,12 +157,12 @@ void showSdMp3PlaybackModal()
 
 bool startPlaybackForCurrentSelection()
 {
-    if (g_sdMp3Paths.empty() || g_currentSdMp3Index >= g_sdMp3Paths.size())
+    if (g_sdMp3Count == 0 || g_currentSdMp3Index >= g_sdMp3Count)
     {
         return false;
     }
 
-    g_selectedSdMp3Path = g_sdMp3Paths[g_currentSdMp3Index];
+    g_selectedSdMp3Path = sdMp3PathAt(g_currentSdMp3Index);
     if (!wxv::audio::startSdMp3(g_selectedSdMp3Path, mp3Volume))
     {
         showSectionHeading("MP3 START ERR", nullptr, 1200);
@@ -135,7 +184,9 @@ void startSelectedSdMp3Playback()
 
 void showSdMp3ListModal()
 {
-    if (currentMenuLevel != MENU_NONE && currentMenuLevel != MENU_MAIN)
+    if (currentMenuLevel != MENU_NONE &&
+        currentMenuLevel != MENU_MAIN &&
+        currentMenuLevel != MENU_SYSINFO)
     {
         pushMenu(currentMenuLevel);
     }
@@ -145,22 +196,29 @@ void showSdMp3ListModal()
     String lines[InfoModal::MAX_LINES];
     InfoFieldType types[InfoModal::MAX_LINES];
     int count = 0;
+    const bool hasTruncationNotice = g_sdMp3Count >= kSdMp3MenuFileLimit;
 
-    if (g_sdMp3Paths.empty())
+    if (g_sdMp3Count == 0)
     {
         lines[count] = "No MP3 files";
         types[count++] = InfoLabel;
     }
     else
     {
-        const size_t pageCount = (g_sdMp3Paths.size() + kSdMp3PageSize - 1) / kSdMp3PageSize;
+        if (hasTruncationNotice && count < InfoModal::MAX_LINES)
+        {
+            lines[count] = "Showing first " + String(static_cast<unsigned int>(kSdMp3MenuFileLimit));
+            types[count++] = InfoLabel;
+        }
+
+        const size_t pageCount = (g_sdMp3Count + kSdMp3PageSize - 1) / kSdMp3PageSize;
         if (g_sdMp3Page >= pageCount)
         {
             g_sdMp3Page = pageCount - 1;
         }
 
         const size_t start = g_sdMp3Page * kSdMp3PageSize;
-        const size_t end = min(start + kSdMp3PageSize, g_sdMp3Paths.size());
+        const size_t end = min(start + kSdMp3PageSize, g_sdMp3Count);
 
         if (g_sdMp3Page > 0)
         {
@@ -170,11 +228,11 @@ void showSdMp3ListModal()
 
         for (size_t i = start; i < end && count < InfoModal::MAX_LINES; ++i)
         {
-            lines[count] = mp3DisplayName(g_sdMp3Paths[i]);
+            lines[count] = mp3DisplayName(sdMp3PathAt(i));
             types[count++] = InfoButton;
         }
 
-        if (end < g_sdMp3Paths.size() && count < InfoModal::MAX_LINES)
+        if (end < g_sdMp3Count && count < InfoModal::MAX_LINES)
         {
             lines[count] = "Next Page >";
             types[count++] = InfoButton;
@@ -198,6 +256,16 @@ void showSdMp3ListModal()
 
         const size_t start = g_sdMp3Page * kSdMp3PageSize;
         int cursor = selected;
+        const bool hasTruncationNotice = g_sdMp3Count >= kSdMp3MenuFileLimit;
+
+        if (hasTruncationNotice)
+        {
+            if (cursor == 0)
+            {
+                return;
+            }
+            --cursor;
+        }
 
         if (g_sdMp3Page > 0)
         {
@@ -210,7 +278,7 @@ void showSdMp3ListModal()
             --cursor;
         }
 
-        const size_t remaining = g_sdMp3Paths.size() - start;
+        const size_t remaining = g_sdMp3Count - start;
         const size_t fileCountOnPage = min(kSdMp3PageSize, remaining);
         if (cursor >= static_cast<int>(fileCountOnPage))
         {
@@ -220,13 +288,13 @@ void showSdMp3ListModal()
         }
 
         const size_t selectedIndex = start + static_cast<size_t>(cursor);
-        if (selectedIndex >= g_sdMp3Paths.size())
+        if (selectedIndex >= g_sdMp3Count)
         {
             return;
         }
 
         g_currentSdMp3Index = selectedIndex;
-        g_selectedSdMp3Path = g_sdMp3Paths[selectedIndex];
+        g_selectedSdMp3Path = sdMp3PathAt(selectedIndex);
         sysInfoModal.hide();
         pendingModalFn = startSelectedSdMp3Playback;
         pendingModalTime = millis() + 10;
@@ -270,6 +338,7 @@ void rebuildSystemInfoModal()
 
     String lines[] = {
         "FW: 1.0.0",
+        "Air Sensor: " + String(activeAirSensorLongName()),
         "IP: " + WiFi.localIP().toString(),
         "mDNS: " + deviceHostname + ".local",
         "MAC: " + WiFi.macAddress(),
@@ -285,12 +354,12 @@ void rebuildSystemInfoModal()
         "Flash: " + String(flashPct, 1) + "% (" + String(sketchSize) + "/" + String(appPartition) + " B)",
         "SPIFFS: " + String(spiffsPct, 1) + "% (" + String(spiffsUsed / 1024) + "/" + String(spiffsTotal / 1024) + " KB)"};
     InfoFieldType types[] = {
-        InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel,
-        InfoLabel, InfoLabel, InfoLabel,
+        InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel,
+        InfoLabel, InfoLabel, InfoLabel, InfoLabel,
         InfoLabel, InfoLabel, InfoLabel, InfoLabel,
         InfoLabel, InfoLabel};
 
-    sysInfoModal.setLines(lines, types, 14);
+    sysInfoModal.setLines(lines, types, 16);
     sysInfoModal.setKeepOpenOnSelect(true);
     sysInfoModal.setCallback([](bool, int) {});
 }
@@ -612,8 +681,13 @@ void showSystemModal()
                 showSdDiagnosticsScreen();
                 return;
             case 10:
+                suppressResetButtonFor(5000UL);
                 systemModal.hide();
-                g_sdMp3Paths.clear();
+                g_sdMp3Count = 0;
+                if (g_sdMp3Paths)
+                {
+                    memset(g_sdMp3Paths.get(), 0, sizeof(SdMp3PathBuffer));
+                }
                 g_sdMp3Page = 0;
                 pendingModalFn = beginSdMp3ListLoad;
                 pendingModalTime = millis() + 10;
@@ -811,7 +885,7 @@ void tickSdMp3Playback()
         const String lastStatus = wxv::audio::lastMp3Status();
         const bool naturalEnd = lastStatus != "stopped";
 
-        if (naturalEnd && !g_sdMp3Paths.empty())
+        if (naturalEnd && g_sdMp3Count > 0)
         {
             if (mp3PlayMode == SdMp3RepeatOne)
             {
@@ -820,7 +894,7 @@ void tickSdMp3Playback()
             }
             if (mp3PlayMode == SdMp3ContinueNext)
             {
-                g_currentSdMp3Index = (g_currentSdMp3Index + 1) % g_sdMp3Paths.size();
+                g_currentSdMp3Index = (g_currentSdMp3Index + 1) % g_sdMp3Count;
                 startPlaybackForCurrentSelection();
                 return;
             }
@@ -869,17 +943,17 @@ void handleSdMp3PlaybackIR(IRCodes::WxKey key)
         sysInfoModal.show();
         break;
     case IRCodes::WxKey::Left:
-        if (!g_sdMp3Paths.empty())
+        if (g_sdMp3Count > 0)
         {
-            g_currentSdMp3Index = (g_currentSdMp3Index == 0) ? (g_sdMp3Paths.size() - 1) : (g_currentSdMp3Index - 1);
+            g_currentSdMp3Index = (g_currentSdMp3Index == 0) ? (g_sdMp3Count - 1) : (g_currentSdMp3Index - 1);
             wxv::audio::stopSdMp3();
             startPlaybackForCurrentSelection();
         }
         break;
     case IRCodes::WxKey::Right:
-        if (!g_sdMp3Paths.empty())
+        if (g_sdMp3Count > 0)
         {
-            g_currentSdMp3Index = (g_currentSdMp3Index + 1) % g_sdMp3Paths.size();
+            g_currentSdMp3Index = (g_currentSdMp3Index + 1) % g_sdMp3Count;
             wxv::audio::stopSdMp3();
             startPlaybackForCurrentSelection();
         }

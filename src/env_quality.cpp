@@ -10,11 +10,32 @@
 #include "units.h"
 #include "ui_theme.h"
 #include "utils.h"
+#include "psram_utils.h"
 
 extern InfoScreen envQualityScreen;
+extern InfoScreen indoorEnvScreen;
+extern InfoScreen indoorAirScreen;
+extern InfoScreen indoorStatusScreen;
 extern ScreenMode currentScreen;
 extern int theme;
 extern int scrollSpeed;
+void hideAllInfoScreens();
+
+namespace
+{
+enum class IndoorAirSectionPage : uint8_t
+{
+    Summary = 0,
+    Environment = 1,
+    AirDetails = 2,
+    Status = 3
+};
+
+IndoorAirSectionPage s_indoorAirSectionPage = IndoorAirSectionPage::Summary;
+
+void renderIndoorAirSectionPage();
+void tickIndoorAirSectionPage();
+}
 
 static EnvBand s_lineBands[3];
 static int s_lineBandCount = 0;
@@ -42,6 +63,7 @@ static EnvBand s_detailsBandCO2 = EnvBand::Unknown;
 static EnvBand s_detailsBandTemp = EnvBand::Unknown;
 static EnvBand s_detailsBandHumidity = EnvBand::Unknown;
 static EnvBand s_detailsBandBaro = EnvBand::Unknown;
+static EnvBand s_detailsBandTVOC = EnvBand::Unknown;
 static String s_lineTexts[3];
 static bool s_prevCo2HighAlert = false;
 static bool s_prevTempHighAlert = false;
@@ -54,8 +76,25 @@ static unsigned long s_lastSensorFailureAlertMs = 0;
 
 static constexpr unsigned long kEnvAlertCooldownMs = 5UL * 60UL * 1000UL;
 static constexpr uint16_t kEnvAlertDisplayMs = 4000;
+static uint16_t colorForBand(EnvBand band);
+struct IndoorScreenCache
+{
+    char lines[4][3][32];
+};
+static IndoorScreenCache *s_indoorScreenCache = nullptr;
 
-static void updateDetailsBands(EnvBand overall, EnvBand co2, EnvBand temp, EnvBand humidity, EnvBand pressure)
+static IndoorScreenCache *indoorScreenCache()
+{
+    if (!s_indoorScreenCache)
+    {
+        s_indoorScreenCache = static_cast<IndoorScreenCache *>(wxv::memory::allocatePreferPsram(sizeof(IndoorScreenCache)));
+        if (s_indoorScreenCache)
+            memset(s_indoorScreenCache, 0, sizeof(IndoorScreenCache));
+    }
+    return s_indoorScreenCache;
+}
+
+static void updateDetailsBands(EnvBand overall, EnvBand co2, EnvBand temp, EnvBand humidity, EnvBand pressure, EnvBand tvoc = EnvBand::Unknown)
 {
     s_detailsBandOverall = overall;
     s_detailsBandEQI = overall;
@@ -63,13 +102,14 @@ static void updateDetailsBands(EnvBand overall, EnvBand co2, EnvBand temp, EnvBa
     s_detailsBandTemp = temp;
     s_detailsBandHumidity = humidity;
     s_detailsBandBaro = pressure;
+    s_detailsBandTVOC = tvoc;
 }
 
 static EnvBand bandForDetailsLabel(const String &label)
 {
     if (label.equalsIgnoreCase("EQI"))
         return s_detailsBandEQI;
-    if (label.equalsIgnoreCase("CO2"))
+    if (label.equalsIgnoreCase("CO2") || label.equalsIgnoreCase("ECO2"))
         return s_detailsBandCO2;
     if (label.equalsIgnoreCase("TEMP"))
         return s_detailsBandTemp;
@@ -77,6 +117,10 @@ static EnvBand bandForDetailsLabel(const String &label)
         return s_detailsBandHumidity;
     if (label.equalsIgnoreCase("BARO"))
         return s_detailsBandBaro;
+    if (label.equalsIgnoreCase("TVOC"))
+        return s_detailsBandTVOC;
+    if (label.equalsIgnoreCase("AQI"))
+        return s_detailsBandOverall;
     if (label.equalsIgnoreCase("TIPS"))
         return s_detailsBandOverall;
     return EnvBand::Unknown;
@@ -162,6 +206,81 @@ static EnvBand bandFromPressure(float pressure)
     if ((pressure >= 970.0f && pressure < 985.0f) || (pressure > 1035.0f && pressure <= 1045.0f))
         return EnvBand::Poor;
     return EnvBand::Critical;
+}
+
+static EnvBand bandFromEns160Aqi(int aqi)
+{
+    switch (aqi)
+    {
+    case 1:
+    case 2:
+        return EnvBand::Good;
+    case 3:
+        return EnvBand::Moderate;
+    case 4:
+        return EnvBand::Poor;
+    case 5:
+        return EnvBand::Critical;
+    default:
+        return EnvBand::Unknown;
+    }
+}
+
+static float eqIndexFromEns160Aqi(int aqi)
+{
+    switch (aqi)
+    {
+    case 1:
+        return 100.0f;
+    case 2:
+        return 82.0f;
+    case 3:
+        return 58.0f;
+    case 4:
+        return 28.0f;
+    case 5:
+        return 8.0f;
+    default:
+        return -1.0f;
+    }
+}
+
+static EnvBand bandFromTvoc(float tvocPpb)
+{
+    if (isnan(tvocPpb) || tvocPpb < 0.0f)
+        return EnvBand::Unknown;
+    if (tvocPpb <= 150.0f)
+        return EnvBand::Good;
+    if (tvocPpb <= 300.0f)
+        return EnvBand::Moderate;
+    if (tvocPpb <= 600.0f)
+        return EnvBand::Poor;
+    return EnvBand::Critical;
+}
+
+uint16_t getTemperatureColor(float tempC)
+{
+    return colorForBand(bandFromTemp(tempC));
+}
+
+uint16_t getHumidityColor(float humidity)
+{
+    return colorForBand(bandFromHumidity(humidity));
+}
+
+uint16_t getCO2Color(int ppm)
+{
+    return colorForBand(bandFromCo2(static_cast<float>(ppm)));
+}
+
+uint16_t getTVOCColor(int ppb)
+{
+    return colorForBand(bandFromTvoc(static_cast<float>(ppb)));
+}
+
+uint16_t getAQIColor(int aqi)
+{
+    return colorForBand(bandFromEns160Aqi(aqi));
 }
 
 static bool shouldRetriggerEnvAlert(bool active, bool &previousActive, unsigned long &lastAlertMs, unsigned long nowMs)
@@ -621,10 +740,41 @@ static const char *baroDescriptor(float pressure)
     return "Extreme pressure";
 }
 
+const char *getCO2Label()
+{
+    return airSensorCo2Label();
+}
+
+const char *getAirQualityText()
+{
+    if (airSensorUsesEstimatedCo2())
+    {
+        const int aqi = currentAirQualityIndex();
+        switch (aqi)
+        {
+        case 1: return "Excellent";
+        case 2: return "Good";
+        case 3: return "Moderate";
+        case 4: return "Poor";
+        case 5: return "Unhealthy";
+        default: return "No Data";
+        }
+    }
+
+    const int ppm = currentAirCo2Ppm();
+    if (ppm <= 0) return "No Data";
+    if (ppm < 800) return "Good Air";
+    if (ppm <= 1200) return "Fair Air";
+    return "Poor Air";
+}
+
 static String buildDetailsValue(int eqIndexInt,
+                                int sensorAqi,
                                 EnvBand overallBand,
                                 float co2,
                                 EnvBand co2Band,
+                                int tvocPpb,
+                                EnvBand tvocBand,
                                 float tempC,
                                 EnvBand tempBand,
                                 float humidity,
@@ -633,9 +783,18 @@ static String buildDetailsValue(int eqIndexInt,
                                 EnvBand pressBand)
 {
     String dataSegment;
+    const bool ens160Mode = airSensorUsesEstimatedCo2();
 
-    String eqValue = (eqIndexInt >= 0) ? String(eqIndexInt) : String("--");
-    appendDataSegment(dataSegment, "EQI", formatValueWithBand(eqValue, overallBand));
+    if (ens160Mode)
+    {
+        String aqiValue = (sensorAqi > 0) ? String(sensorAqi) : String("--");
+        appendDataSegment(dataSegment, "AQI", formatValueWithBand(aqiValue, overallBand));
+    }
+    else
+    {
+        String eqValue = (eqIndexInt >= 0) ? String(eqIndexInt) : String("--");
+        appendDataSegment(dataSegment, "EQI", formatValueWithBand(eqValue, overallBand));
+    }
 
     String co2String;
     if (isnan(co2) || co2 <= 0.0f)
@@ -652,7 +811,13 @@ static String buildDetailsValue(int eqIndexInt,
     const char *co2Label = co2Descriptor(co2);
     String co2Formatted = co2Label ? formatValueWithLabel(co2String, co2Label)
                                    : formatValueWithBand(co2String, co2Band);
-    appendDataSegment(dataSegment, "CO2", co2Formatted);
+    appendDataSegment(dataSegment, airSensorCo2Label(), co2Formatted);
+
+    if (ens160Mode)
+    {
+        String tvocString = (tvocPpb >= 0) ? String(tvocPpb) + "ppb" : String("--");
+        appendDataSegment(dataSegment, "TVOC", formatValueWithBand(tvocString, tvocBand));
+    }
 
     String tempString;
     if (isnan(tempC))
@@ -729,13 +894,13 @@ static String buildDetailsValue(int eqIndexInt,
         }
     }
 
-    if (scd40Ready && scd40IsWarmingUp())
+    if (airSensorReady && airSensorIsWarmingUp())
     {
-        appendAdvice(adviceSegment, "CO2 sensor is warming up");
+        appendAdvice(adviceSegment, String(airSensorCo2Label()) + " sensor is warming up");
     }
-    else if (scd40Ready && !scd40DataIsFresh())
+    else if (airSensorReady && !airSensorDataIsFresh())
     {
-        appendAdvice(adviceSegment, "CO2 sensor data is stale; verify before acting");
+        appendAdvice(adviceSegment, String(airSensorCo2Label()) + " sensor data is stale; verify before acting");
     }
 
     if (!isnan(humidity))
@@ -1087,12 +1252,16 @@ void showEnvironmentalQualityScreen()
 {
     EnvBand previousOverall = s_overallBand;
 
-    float co2Raw = (SCD40_co2 > 0) ? static_cast<float>(SCD40_co2) : NAN;
+    float co2Raw = (currentAirCo2Ppm() > 0) ? static_cast<float>(currentAirCo2Ppm()) : NAN;
+    const int sensorAqi = currentAirQualityIndex();
+    const int tvocPpb = currentAirTvocPpb();
     float tempC = currentIndoorTemperatureC();
     float humidity = currentIndoorHumidityPercent();
     float pressure = (!isnan(bmp280_pressure) && bmp280_pressure > 200.0f) ? bmp280_pressure : NAN;
 
     EnvBand co2Band = bandFromCo2(co2Raw);
+    EnvBand aqiBand = bandFromEns160Aqi(sensorAqi);
+    EnvBand tvocBand = bandFromTvoc(static_cast<float>(tvocPpb));
     EnvBand tempBand = bandFromTemp(tempC);
     EnvBand humBand = bandFromHumidity(humidity);
     EnvBand pressBand = bandFromPressure(pressure);
@@ -1128,18 +1297,24 @@ void showEnvironmentalQualityScreen()
                         : -1.0f;
     int eqIndexInt = (eqIndex >= 0.0f) ? static_cast<int>(eqIndex + 0.5f) : -1;
     EnvBand overallBand = (totalWeight > 0.0f) ? bandFromIndex(eqIndex) : EnvBand::Unknown;
-    s_eqIndexValue = eqIndex;
+    if (airSensorUsesEstimatedCo2() && aqiBand != EnvBand::Unknown)
+    {
+        overallBand = aqiBand;
+        s_eqIndexValue = eqIndexFromEns160Aqi(sensorAqi);
+    }
+    else
+    {
+        s_eqIndexValue = eqIndex;
+    }
 
     String lines[3];
     uint16_t colors[3];
     int lineCount = 0;
 
-    String eqLine = "EQI ";
-    if (eqIndexInt >= 0)
+    String eqLine = airSensorUsesEstimatedCo2() ? String("AQI ") : String("EQI ");
+    if (airSensorUsesEstimatedCo2() ? (sensorAqi > 0) : (eqIndexInt >= 0))
     {
-        eqLine += String(eqIndexInt);
-   //      eqLine += " ";
-   //     eqLine += shortLabelForBand(overallBand);
+        eqLine += airSensorUsesEstimatedCo2() ? String(sensorAqi) : String(eqIndexInt);
     }
     else
     {
@@ -1151,7 +1326,7 @@ void showEnvironmentalQualityScreen()
     s_lineTexts[lineCount] = eqLine;
     ++lineCount;
 
-    String co2Line = "CO2 ";
+    String co2Line = String(airSensorCo2Label()) + " ";
     if (co2Band == EnvBand::Unknown)
     {
         co2Line += "--";
@@ -1167,16 +1342,19 @@ void showEnvironmentalQualityScreen()
     ++lineCount;
 
     String detailsValue = buildDetailsValue(eqIndexInt,
+                                            sensorAqi,
                                             overallBand,
                                             co2Raw,
                                             co2Band,
+                                            tvocPpb,
+                                            tvocBand,
                                             tempC,
                                             tempBand,
                                             humidity,
                                             humBand,
                                             pressure,
                                             pressBand);
-    updateDetailsBands(overallBand, co2Band, tempBand, humBand, pressBand);
+    updateDetailsBands(overallBand, co2Band, tempBand, humBand, pressBand, tvocBand);
     updateDetailsDisplay(detailsValue);
     String detailsLine = " ";
     lines[lineCount] = detailsLine;
@@ -1236,11 +1414,220 @@ void showEnvironmentalQualityScreen()
     }
 }
 
+static String formatTempCompact(float tempC)
+{
+    if (!isfinite(tempC))
+        return String("Temp --");
+    char buf[24];
+    snprintf(buf, sizeof(buf), "Temp %d%c", roundToInt(dispTemp(tempC)), (units.temp == TempUnit::F) ? 'F' : 'C');
+    return String(buf);
+}
+
+static String formatHumCompact(float humidity)
+{
+    if (!isfinite(humidity))
+        return String("Hum  --");
+    char buf[24];
+    snprintf(buf, sizeof(buf), "Hum  %d%%", roundToInt(humidity));
+    return String(buf);
+}
+
+static String formatPressCompact(float pressure)
+{
+    if (!isfinite(pressure))
+        return String("Pres --");
+    char buf[24];
+    if (units.press == PressUnit::INHG)
+        snprintf(buf, sizeof(buf), "Pres %.2f", dispPress(pressure));
+    else
+        snprintf(buf, sizeof(buf), "Pres %d", roundToInt(dispPress(pressure)));
+    return String(buf);
+}
+
+bool isIndoorAirSectionScreen(ScreenMode mode)
+{
+    return mode == SCREEN_ENV_INDEX ||
+           mode == SCREEN_INDOOR_ENV ||
+           mode == SCREEN_INDOOR_AIR ||
+           mode == SCREEN_INDOOR_STATUS;
+}
+
+void setIndoorAirSectionPageForScreen(ScreenMode mode)
+{
+    switch (mode)
+    {
+    case SCREEN_INDOOR_ENV:
+        s_indoorAirSectionPage = IndoorAirSectionPage::Environment;
+        break;
+    case SCREEN_INDOOR_AIR:
+        s_indoorAirSectionPage = IndoorAirSectionPage::AirDetails;
+        break;
+    case SCREEN_INDOOR_STATUS:
+        s_indoorAirSectionPage = IndoorAirSectionPage::Status;
+        break;
+    case SCREEN_ENV_INDEX:
+    default:
+        s_indoorAirSectionPage = IndoorAirSectionPage::Summary;
+        break;
+    }
+}
+
+void resetIndoorAirSectionPage()
+{
+    s_indoorAirSectionPage = IndoorAirSectionPage::Summary;
+}
+
+void stepIndoorAirSectionPage(int direction)
+{
+    const int pageCount = 4;
+    int next = static_cast<int>(s_indoorAirSectionPage) + ((direction < 0) ? -1 : 1);
+    if (next < 0)
+        next = pageCount - 1;
+    else if (next >= pageCount)
+        next = 0;
+    s_indoorAirSectionPage = static_cast<IndoorAirSectionPage>(next);
+    renderIndoorAirSectionPage();
+}
+
+void refreshIndoorAirSectionScreen()
+{
+    renderIndoorAirSectionPage();
+}
+
+void tickIndoorAirSectionScreen()
+{
+    tickIndoorAirSectionPage();
+}
+
+namespace
+{
+void renderIndoorAirSectionPage()
+{
+    hideAllInfoScreens();
+    currentScreen = SCREEN_ENV_INDEX;
+    switch (s_indoorAirSectionPage)
+    {
+    case IndoorAirSectionPage::Summary:
+        showEnvironmentalQualityScreen();
+        break;
+    case IndoorAirSectionPage::Environment:
+        showIndoorEnvironmentScreen();
+        break;
+    case IndoorAirSectionPage::AirDetails:
+        showIndoorAirQualityScreen();
+        break;
+    case IndoorAirSectionPage::Status:
+        showIndoorAirStatusScreen();
+        break;
+    }
+}
+
+void tickIndoorAirSectionPage()
+{
+    switch (s_indoorAirSectionPage)
+    {
+    case IndoorAirSectionPage::Summary:
+        envQualityScreen.tick();
+        break;
+    case IndoorAirSectionPage::Environment:
+        indoorEnvScreen.tick();
+        break;
+    case IndoorAirSectionPage::AirDetails:
+        indoorAirScreen.tick();
+        break;
+    case IndoorAirSectionPage::Status:
+        indoorStatusScreen.tick();
+        break;
+    }
+}
+}
+
+void showIndoorEnvironmentScreen()
+{
+    indoorScreenCache();
+    const IndoorSensorData data = getIndoorSensorData();
+    String lines[3] = {
+        formatTempCompact(data.temperatureC),
+        formatHumCompact(data.humidity),
+        formatPressCompact(data.pressureHpa)};
+    uint16_t colors[3] = {
+        getTemperatureColor(data.temperatureC),
+        getHumidityColor(data.humidity),
+        myWHITE};
+    indoorEnvScreen.setHighlightEnabled(true);
+    indoorEnvScreen.setLineOverlay(nullptr);
+    indoorEnvScreen.setLines(lines, 3, !indoorEnvScreen.isActive(), colors);
+    if (!indoorEnvScreen.isActive())
+        indoorEnvScreen.show([]() { currentScreen = homeScreenForDataSource(); });
+}
+
+void showIndoorAirQualityScreen()
+{
+    indoorScreenCache();
+    const IndoorSensorData data = getIndoorSensorData();
+    String lines[3];
+    uint16_t colors[3] = {myWHITE, myWHITE, myWHITE};
+    if (airSensorUsesEstimatedCo2())
+    {
+        lines[0] = (data.hasECO2 ? String("eCO2 ") + String(data.eco2Ppm) : String("eCO2 --"));
+        lines[1] = (data.hasTVOC ? String("TVOC ") + String(data.tvocPpb) : String("TVOC --"));
+        lines[2] = (data.hasAQI ? String("AQI  ") + String(data.aqi) : String("AQI  --"));
+        colors[0] = getCO2Color(data.eco2Ppm);
+        colors[1] = getTVOCColor(data.tvocPpb);
+        colors[2] = getAQIColor(data.aqi);
+    }
+    else
+    {
+        lines[0] = (data.hasCO2 ? String("CO2  ") + String(data.co2Ppm) : String("CO2  --"));
+        lines[1] = String(getAirQualityText());
+        lines[2] = String("SCD40");
+        colors[0] = getCO2Color(data.co2Ppm);
+        colors[1] = colors[0];
+        colors[2] = dma_display ? dma_display->color565(120, 200, 255) : myWHITE;
+    }
+    indoorAirScreen.setHighlightEnabled(true);
+    indoorAirScreen.setLineOverlay(nullptr);
+    indoorAirScreen.setLines(lines, 3, !indoorAirScreen.isActive(), colors);
+    if (!indoorAirScreen.isActive())
+        indoorAirScreen.show([]() { currentScreen = homeScreenForDataSource(); });
+}
+
+void showIndoorAirStatusScreen()
+{
+    indoorScreenCache();
+    const IndoorSensorData data = getIndoorSensorData();
+    String lines[3];
+    uint16_t colors[3] = {myWHITE, myWHITE, myWHITE};
+    if (airSensorUsesEstimatedCo2())
+    {
+        lines[0] = String("Air ") + getAirQualityText();
+        lines[1] = data.hasTVOC ? ((data.tvocPpb <= 220) ? "VOC Good" : (data.tvocPpb <= 660) ? "VOC Warn" : "VOC High") : "VOC NoData";
+        lines[2] = "ENS160";
+        colors[0] = getAQIColor(data.aqi);
+        colors[1] = getTVOCColor(data.tvocPpb);
+        colors[2] = dma_display ? dma_display->color565(120, 200, 255) : myWHITE;
+    }
+    else
+    {
+        lines[0] = data.hasCO2 ? String("CO2 ") + String(data.co2Ppm) : String("CO2 --");
+        lines[1] = String(getAirQualityText());
+        lines[2] = "SCD40";
+        colors[0] = getCO2Color(data.co2Ppm);
+        colors[1] = colors[0];
+        colors[2] = dma_display ? dma_display->color565(120, 200, 255) : myWHITE;
+    }
+    indoorStatusScreen.setHighlightEnabled(true);
+    indoorStatusScreen.setLineOverlay(nullptr);
+    indoorStatusScreen.setLines(lines, 3, !indoorStatusScreen.isActive(), colors);
+    if (!indoorStatusScreen.isActive())
+        indoorStatusScreen.show([]() { currentScreen = homeScreenForDataSource(); });
+}
+
 void serviceEnvironmentalAlerts()
 {
     const unsigned long nowMs = millis();
 
-    float co2Raw = (SCD40_co2 > 0) ? static_cast<float>(SCD40_co2) : NAN;
+    float co2Raw = (currentAirCo2Ppm() > 0) ? static_cast<float>(currentAirCo2Ppm()) : NAN;
     float tempC = currentIndoorTemperatureC();
     float humidity = currentIndoorHumidityPercent();
 
@@ -1260,8 +1647,8 @@ void serviceEnvironmentalAlerts()
                                ((humidity < static_cast<float>(envAlertHumidityLowThreshold)) ||
                                 (humidity > static_cast<float>(envAlertHumidityHighThreshold))) &&
                                (humBand == EnvBand::Poor || humBand == EnvBand::Critical);
-    const bool scd40Fault = !scd40Ready || (!scd40IsWarmingUp() && !scd40DataIsFresh(180000UL));
-    const bool sensorFailure = scd40Fault || !bmp280Ready;
+    const bool airSensorFault = !airSensorReady || (!airSensorIsWarmingUp() && !airSensorDataIsFresh(180000UL));
+    const bool sensorFailure = airSensorFault || !bmp280Ready;
     const bool tempHigh = !co2High && tempHighRaw;
     const bool humidityWarn = !co2High && !tempHigh && humidityWarnRaw;
 
@@ -1278,7 +1665,8 @@ void serviceEnvironmentalAlerts()
     }
     else if (queueCo2)
     {
-        queueTemporaryAlertHeading("CO2 Too High", kEnvAlertDisplayMs, 0x434F3201UL);
+        queueTemporaryAlertHeading(airSensorUsesEstimatedCo2() ? "eCO2 Too High" : "CO2 Too High",
+                                   kEnvAlertDisplayMs, 0x434F3201UL);
     }
     else if (queueTemp)
     {

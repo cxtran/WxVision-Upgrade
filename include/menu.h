@@ -58,6 +58,7 @@ void handleScreenSwitch(int dir);
 
 void exitToHomeScreen();
 void suppressNextMenuOkTone();
+void guardNextMenuOk(unsigned long durationMs = 250UL);
 
 // --- WiFi/Network Globals ---
 extern std::vector<String, wxv::memory::PsramAllocator<String>> foundSSIDs;
@@ -173,6 +174,8 @@ extern InfoModal noaaModal;
 extern InfoModal locationModal;
 extern InfoModal worldTimeModal;
 extern InfoModal manageTzModal;
+extern InfoModal addWorldCityModal;
+extern InfoModal customWorldCityModal;
 
 extern int alarmSlotSelection;
 extern int alarmSlotShown;
@@ -185,6 +188,14 @@ extern unsigned long pendingModalTime;
 extern bool preserveDisplayModeTemp;
 extern int cachedDisplayModeTemp;
 extern int autoThemeModeTemp;
+extern bool preserveLocationModeTemp;
+extern int cachedLocationModeTemp;
+extern char cachedLocationCountry[24];
+extern char cachedLocationCity[40];
+extern char cachedLocationPostal[20];
+extern char cachedLocationLat[16];
+extern char cachedLocationLon[16];
+extern int cachedLocationElevationTempM;
 
 
 extern int scrollOffset;

@@ -106,6 +106,8 @@ InfoModal noaaModal("Alerts");
 InfoModal locationModal("Location");
 InfoModal worldTimeModal("World Time");
 InfoModal manageTzModal("Manage TZ");
+InfoModal addWorldCityModal("Add World City");
+InfoModal customWorldCityModal("Custom City");
 
 int alarmSlotSelection = 0;
 int alarmSlotShown = 0;
@@ -126,6 +128,7 @@ const int wifiVisibleLines = 3;
 
 bool wifiSelecting = false;
 static bool s_suppressNextMenuOkTone = false;
+static unsigned long s_menuOkGuardUntilMs = 0;
 static bool wifiSelectReturnToSettings = false;
 StringList foundSSIDs;
 int selectedWifiIdx = 0;
@@ -161,6 +164,7 @@ void updateMenu() { drawMenu(); }
 // Date/time modal working variables
 int dtYear, dtMonth, dtDay, dtHour, dtMinute, dtSecond;
 int dtTimezoneIndex;
+int dtTimezoneMode;
 int dtManualOffset;
 int dtFmt24;
 int dtDateFmt;
@@ -256,6 +260,9 @@ bool handleGlobalIRCode(uint32_t code)
 void handleIRKey(IRCodes::WxKey key)
 {
     if (key == IRCodes::WxKey::Unknown)
+        return;
+
+    if (key == IRCodes::WxKey::Ok && millis() < s_menuOkGuardUntilMs)
         return;
 
     Serial.printf("IR Key: %s\n", IRCodes::keyName(key));
@@ -356,6 +363,16 @@ void handleIRKey(IRCodes::WxKey key)
     if (manageTzModal.isActive())
     {
         manageTzModal.handleIR(legacyCode);
+        return;
+    }
+    if (addWorldCityModal.isActive())
+    {
+        addWorldCityModal.handleIR(legacyCode);
+        return;
+    }
+    if (customWorldCityModal.isActive())
+    {
+        customWorldCityModal.handleIR(legacyCode);
         return;
     }
 
@@ -1047,6 +1064,11 @@ void exitToHomeScreen()
 void suppressNextMenuOkTone()
 {
     s_suppressNextMenuOkTone = true;
+}
+
+void guardNextMenuOk(unsigned long durationMs)
+{
+    s_menuOkGuardUntilMs = millis() + durationMs;
 }
 
 

@@ -102,6 +102,9 @@ ScreenMode currentScreen = SCREEN_CLOCK;
 InfoScreen udpScreen("Live Weather", SCREEN_UDP_DATA);
 InfoScreen lightningScreen("Lightning", SCREEN_LIGHTNING);
 InfoScreen forecastScreen("Next 10 Days", SCREEN_UDP_FORECAST);
+InfoScreen indoorEnvScreen("Indoor Env", SCREEN_INDOOR_ENV);
+InfoScreen indoorAirScreen("Indoor Air", SCREEN_INDOOR_AIR);
+InfoScreen indoorStatusScreen("Indoor Status", SCREEN_INDOOR_STATUS);
 InfoScreen envQualityScreen("Air Quality", SCREEN_ENV_INDEX);
 InfoScreen currentCondScreen("Current", SCREEN_CURRENT);
 InfoScreen hourlyScreen("Next 24 HRS", SCREEN_HOURLY);
@@ -215,6 +218,9 @@ void hideAllInfoScreens()
     udpScreen.hide();
     lightningScreen.hide();
     forecastScreen.hide();
+    indoorEnvScreen.hide();
+    indoorAirScreen.hide();
+    indoorStatusScreen.hide();
     envQualityScreen.hide();
     currentCondScreen.hide();
     hourlyScreen.hide();
@@ -411,6 +417,8 @@ static bool isRotationBlocked()
            locationModal.isActive() ||
            worldTimeModal.isActive() ||
            manageTzModal.isActive() ||
+           addWorldCityModal.isActive() ||
+           customWorldCityModal.isActive() ||
            scenePreviewModal.isActive() ||
            isWeatherScenePreviewActive();
 }
@@ -880,6 +888,7 @@ void loop()
     }
 
     applyDataSourcePolicies(wifiConnected);
+    serviceDeviceLocationZipRefresh(wifiConnected);
     forecastSummaryTick();
 
     // Keep startup splash visually exclusive until it has fully ended.
@@ -965,7 +974,7 @@ void loop()
         temp = currentIndoorTemperatureSensorC();
         hum = currentIndoorHumiditySensorPercent();
         if (!isnan(bmp280_pressure)) press = bmp280_pressure;
-        if (SCD40_co2 > 0) co2 = static_cast<float>(SCD40_co2);
+        if (currentAirCo2Ppm() > 0) co2 = static_cast<float>(currentAirCo2Ppm());
         float lux = readBrightnessSensor();
         DateTime logNow;
         uint32_t ts = millis() / 1000;
@@ -999,21 +1008,21 @@ void loop()
         tickAutoThemeAmbient(lux);
     }
 
-    // --- Read SCD40 ---
+    // --- Read active air-quality sensor ---
     if (now - lastReadSCD40 > SCD40ReadInterval)
     {
         lastReadSCD40 = now;
         newAirQualityData = true;
-        readSCD40();
+        readAirSensor();
         clockSensorUpdatePending = true;
     }
 
-    // --- Read BMP280 Sensor ---
+    // --- Read auxiliary environment sensors ---
     if (now - lastReadAHT20_BMP280 > AHT20_BMP280ReadInterval)
     {
         lastReadAHT20_BMP280 = now;
         newAHT20_BMP280Data = true;
-        readBMP280();
+        readAuxEnvSensors();
         tryAutoSetDeviceElevationFromPressure();
         clockSensorUpdatePending = true;
     }
@@ -1313,6 +1322,20 @@ void loop()
         delay(5);
         return;
     }
+    if (addWorldCityModal.isActive())
+    {
+        addWorldCityModal.tick();
+        addWorldCityModal.handleIR(IRCodes::legacyCodeForKey(getIRCodeNonBlocking()));
+        delay(5);
+        return;
+    }
+    if (customWorldCityModal.isActive())
+    {
+        customWorldCityModal.tick();
+        customWorldCityModal.handleIR(IRCodes::legacyCodeForKey(getIRCodeNonBlocking()));
+        delay(5);
+        return;
+    }
     // --- END WORLD TIME FEATURE ---
     if (alarmModal.isActive())
     {
@@ -1482,6 +1505,15 @@ void loop()
             return;
         }
     }
+    // Indoor air section groups multiple headerless pages under one section.
+    if (currentScreen == SCREEN_ENV_INDEX &&
+        (key == IRCodes::WxKey::Down || key == IRCodes::WxKey::Up))
+    {
+        stepIndoorAirSectionPage((key == IRCodes::WxKey::Down) ? 1 : -1);
+        noteScreenRotation(millis());
+        return;
+    }
+
     // 24 Hours section navigation (same up/down behavior pattern as Prediction).
     if (is24HourSectionScreen(currentScreen))
     {
@@ -1633,6 +1665,9 @@ void loop()
         udpScreen.isActive() ||
         lightningScreen.isActive() ||
         forecastScreen.isActive() ||
+        indoorEnvScreen.isActive() ||
+        indoorAirScreen.isActive() ||
+        indoorStatusScreen.isActive() ||
         envQualityScreen.isActive() ||
         currentCondScreen.isActive() ||
         hourlyScreen.isActive() ||
@@ -1655,8 +1690,11 @@ void loop()
             showLightningScreen();
         break;
     case SCREEN_ENV_INDEX:
-        if (!envQualityScreen.isActive())
-            showEnvironmentalQualityScreen();
+        if (!envQualityScreen.isActive() &&
+            !indoorEnvScreen.isActive() &&
+            !indoorAirScreen.isActive() &&
+            !indoorStatusScreen.isActive())
+            refreshIndoorAirSectionScreen();
         break;
     case SCREEN_NOAA_ALERT:
         break;
@@ -1950,11 +1988,13 @@ void loop()
         return;
     }
 
-    if (envQualityScreen.isActive())
+    if (currentScreen == SCREEN_ENV_INDEX &&
+        (envQualityScreen.isActive() || indoorEnvScreen.isActive() ||
+         indoorAirScreen.isActive() || indoorStatusScreen.isActive()))
     {
         if (newAirQualityData || newAHT20_BMP280Data)
         {
-            showEnvironmentalQualityScreen();
+            refreshIndoorAirSectionScreen();
             newAirQualityData = false;
             newAHT20_BMP280Data = false;
         }
@@ -1966,8 +2006,15 @@ void loop()
             wxv::announce::playUiSound("back");
             return;
         }
-        envQualityScreen.tick();
-        envQualityScreen.handleIR(IRCodes::legacyCodeForKey(key));
+        tickIndoorAirSectionScreen();
+        if (envQualityScreen.isActive())
+            envQualityScreen.handleIR(IRCodes::legacyCodeForKey(key));
+        else if (indoorEnvScreen.isActive())
+            indoorEnvScreen.handleIR(IRCodes::legacyCodeForKey(key));
+        else if (indoorAirScreen.isActive())
+            indoorAirScreen.handleIR(IRCodes::legacyCodeForKey(key));
+        else if (indoorStatusScreen.isActive())
+            indoorStatusScreen.handleIR(IRCodes::legacyCodeForKey(key));
         delay(5);
         return;
     }

@@ -1118,6 +1118,9 @@ void InfoModal::handleIR(uint32_t code)
                 case MENU_SYSTEM:
                     showSystemModal();
                     break;
+                case MENU_WORLDTIME:
+                    showWorldTimeModal();
+                    break;
                 case MENU_SYSLOCATION:
                     showDeviceLocationModal();
                     break;
@@ -1623,6 +1626,22 @@ void InfoModal::handleIR(uint32_t code)
                         autoThemeModeTemp = val;
                         displayModal.hide();
                         pendingModalFn = showDisplaySettingsModal;
+                        pendingModalTime = millis() + 10;
+                        return;
+                    }
+                    if (this == &locationModal && lines[selIndex] == "Mode")
+                    {
+                        preserveLocationModeTemp = true;
+                        cachedLocationModeTemp = val;
+                        cachedLocationCountry[0] = '\0';
+                        cachedLocationCity[0] = '\0';
+                        cachedLocationPostal[0] = '\0';
+                        cachedLocationLat[0] = '\0';
+                        cachedLocationLon[0] = '\0';
+                        cachedLocationElevationTempM = (intRefs[0] != nullptr) ? *intRefs[0] : cachedLocationElevationTempM;
+                        deviceLocationResolvedName = "";
+                        locationModal.hide();
+                        pendingModalFn = showDeviceLocationModal;
                         pendingModalTime = millis() + 10;
                         return;
                     }

@@ -4,27 +4,42 @@
 
 void triggerPhysicalReset();
 
+namespace
+{
+    unsigned long g_resetGuardUntilMs = 0;
+}
+
+void suppressResetButtonFor(unsigned long durationMs)
+{
+    const unsigned long now = millis();
+    const unsigned long requestedUntil = now + durationMs;
+    if (requestedUntil > g_resetGuardUntilMs)
+    {
+        g_resetGuardUntilMs = requestedUntil;
+    }
+}
+
 void handleResetButton()
 {
     static bool buttonWasDown = false;
     static unsigned long buttonDownMillis = 0;
     static bool resetLongPressHandled = false;
     static bool resetArmReady = false;
-    static unsigned long resetGuardUntilMs = 0;
     const unsigned long resetHoldTime = 3000;
     const unsigned long resetStartupGuardMs = 5000;
     const unsigned long releaseArmMs = 300;
     unsigned long now = millis();
 
-    if (resetGuardUntilMs == 0)
+    if (g_resetGuardUntilMs == 0)
     {
         // Ignore reset key early after boot to avoid startup pin transients/reset loops.
-        resetGuardUntilMs = now + resetStartupGuardMs;
+        g_resetGuardUntilMs = now + resetStartupGuardMs;
     }
-    if (now < resetGuardUntilMs)
+    if (now < g_resetGuardUntilMs)
     {
         buttonWasDown = false;
         resetLongPressHandled = false;
+        resetArmReady = false;
         return;
     }
 

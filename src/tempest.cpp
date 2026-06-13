@@ -970,6 +970,11 @@ static String openMeteoConditionFromCode(int code) {
 
 static bool resolveOpenMeteoCoordinates(double &lat, double &lon) {
     // Prefer user-configured device location first (shared with NOAA).
+    if (!deviceLocationCoordinatesValid() &&
+        deviceLocationMode != DEVICE_LOCATION_MODE_LAT_LON) {
+        resolveDeviceLocationCoordinates(true);
+    }
+
     if (noaaLatitude >= -90.0f && noaaLatitude <= 90.0f &&
         noaaLongitude >= -180.0f && noaaLongitude <= 180.0f &&
         (fabs(noaaLatitude) > 0.001f || fabs(noaaLongitude) > 0.001f)) {

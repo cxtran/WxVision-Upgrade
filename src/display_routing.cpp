@@ -41,6 +41,13 @@ bool screenIsAllowed(ScreenMode mode)
 
 ScreenMode nextAllowedScreen(ScreenMode start, int direction)
 {
+    if (start == SCREEN_INDOOR_ENV ||
+        start == SCREEN_INDOOR_AIR ||
+        start == SCREEN_INDOOR_STATUS)
+    {
+        start = SCREEN_ENV_INDEX;
+    }
+
     if (direction == 0)
         direction = 1;
 
@@ -69,6 +76,13 @@ ScreenMode nextAllowedScreen(ScreenMode start, int direction)
 
 ScreenMode enforceAllowedScreen(ScreenMode desired)
 {
+    if (desired == SCREEN_INDOOR_ENV ||
+        desired == SCREEN_INDOOR_AIR ||
+        desired == SCREEN_INDOOR_STATUS)
+    {
+        desired = SCREEN_ENV_INDEX;
+    }
+
     if (screenIsAllowed(desired))
         return desired;
 
