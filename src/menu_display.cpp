@@ -111,8 +111,9 @@ void showDisplaySettingsModal()
     static const char *speedOpts[] = {"1 - Slow", "2", "3", "4", "5", "6", "7", "8", "9", "10 - Fast"};
     static const char *autoRotateOpt[] = {"Off", "On"};
 
-    // Build dynamic lines based on theme mode selection
-    const int MAX_LINES = 12;
+    // Build dynamic lines based on theme mode selection. Scheduled mode adds
+    // two extra rows, so use the modal-wide capacity instead of a tight local bound.
+    const int MAX_LINES = InfoModal::MAX_LINES;
     String labels[MAX_LINES];
     InfoFieldType types[MAX_LINES];
     int *numberRefs[MAX_LINES];
@@ -208,9 +209,13 @@ void showDisplaySettingsModal()
                                (prevNightStart != nightThemeStartMinutes);
         bool ambientChanged = (prevAmbient != autoThemeAmbient) || (prevLightThr != autoThemeLightThreshold);
         saveDisplaySettings();
-        if ((scheduleChanged && autoThemeSchedule) || (ambientChanged && autoThemeAmbient))
+        if (scheduleChanged && autoThemeSchedule)
         {
             forceAutoThemeSchedule();
+        }
+        else if (ambientChanged && autoThemeAmbient)
+        {
+            tickAutoThemeAmbient(readBrightnessSensor(), true, true);
         }
         Serial.printf("[Saved] brightness=%d, scrollLevel=%d -> scrollSpeed=%d vScrollLevel=%d -> vScrollSpeed=%d autoBrightness=%d autoRotate=%d interval=%ds returnDefault=%ds dayStart=%d nightStart=%d autoThemeMode=%d luxThr=%d\n",
                       brightness, scrollLevel + 1, scrollSpeed, verticalScrollLevel + 1, verticalScrollSpeed, autoBrightness, autoRotate, autoRotateInterval, returnToDefaultSec,
