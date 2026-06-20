@@ -29,6 +29,7 @@
 #include "app_state.h"
 #include "ui_theme.h"
 #include "display_widgets.h"
+#include "mp3_player.h"
 #include "notifications.h"
 #include "screen_manager.h"
 
@@ -4748,13 +4749,9 @@ bool handleLunarLuckInput(uint32_t code)
 
 void fetchWeatherFromOWM(bool showBusy)
 {
+    (void)showBusy;
     if (WiFi.status() != WL_CONNECTED)
         return;
-    const bool showedBusy = showBusy && dma_display != nullptr && !isSplashActive();
-    if (showedBusy)
-    {
-        wxv::notify::showNotification(wxv::notify::NotifyId::Busy, myCYAN, myWHITE, "UPDATING");
-    }
     String units = useImperial ? "imperial" : "metric";
 
     String apiKey = owmApiKey;
@@ -4791,7 +4788,6 @@ void fetchWeatherFromOWM(bool showBusy)
 
     if (apiKey.isEmpty()) {
         Serial.println("[OWM] Missing API key or city; skip fetch");
-        if (showedBusy) refreshVisibleScreen();
         return;
     }
 
@@ -4810,7 +4806,6 @@ void fetchWeatherFromOWM(bool showBusy)
 
     if (!hasValidCoords && !useSharedPostal && !useSharedCity && selectedCity.isEmpty()) {
         Serial.println("[OWM] Missing location query and invalid lat/lon; skip fetch");
-        if (showedBusy) refreshVisibleScreen();
         return;
     }
 
@@ -4843,14 +4838,12 @@ void fetchWeatherFromOWM(bool showBusy)
     String jsonBuffer = httpGETRequest(url.c_str());
     if (jsonBuffer == "{}")
     {
-        if (showedBusy) refreshVisibleScreen();
         return;
     }
     JSONVar data = JSON.parse(jsonBuffer);
     if (JSON.typeof_(data) == "undefined")
     {
         Serial.println("Failed to parse weather JSON");
-        if (showedBusy) refreshVisibleScreen();
         return;
     }
     auto toCelsius = [](double raw) -> double {
@@ -5210,7 +5203,6 @@ void fetchWeatherFromOWM(bool showBusy)
     }
 
     needScrollRebuild = true;
-    if (showedBusy) refreshVisibleScreen();
 }
 
 void drawOWMScreen()
@@ -5265,10 +5257,21 @@ void drawOWMScreen()
 
         if ((s_lastOwmFetchAttemptMs == 0) || (nowMs - s_lastOwmFetchAttemptMs >= dueInterval))
         {
-            s_lastOwmFetchAttemptMs = nowMs;
             // Screen-owned OWM refreshes should stay quiet to avoid overlay flicker
             // while the OWM screen itself is rendering.
+            if (wxv::audio::isSdMp3Active())
+            {
+                return;
+            }
+
+            s_lastOwmFetchAttemptMs = nowMs;
+            wxv::audio::SdMp3ResumeState resumeState;
+            const bool pausedMp3 = wxv::audio::pauseSdMp3ForInterruption(resumeState);
             fetchWeatherFromOWM(false);
+            if (pausedMp3)
+            {
+                wxv::audio::resumeSdMp3AfterInterruption(resumeState);
+            }
             reset_Time_and_Date_Display = true;
             displayWeatherData();
             needScrollRebuild = true; // new values -> refresh marquee text
@@ -5827,12 +5830,6 @@ void serviceScrollRebuild()
     if (!needScrollRebuild)
         return;
 
-    const bool showedBusy = dma_display != nullptr && !isSplashActive();
-    if (showedBusy)
-    {
-        wxv::notify::showNotification(wxv::notify::NotifyId::Busy, myCYAN, myWHITE, "REFRESH");
-    }
-
     // Rebuild the line using the latest units + data
     createScrollingText();
 
@@ -5842,10 +5839,6 @@ void serviceScrollRebuild()
     text_Length_In_Pixel = getTextWidth(scrolling_Text.c_str());
 
     needScrollRebuild = false;
-    if (showedBusy)
-    {
-        refreshVisibleScreen();
-    }
 }
 
 void applyUnitPreferences()

@@ -4,6 +4,7 @@
 #include "settings.h"
 #include "display.h"
 #include "display_runtime.h"
+#include "mp3_player.h"
 #include "notifications.h"
 #include "screen_manager.h"
 
@@ -195,16 +196,7 @@ OpenMeteoProvider g_openMeteoProvider;
 
 bool runProviderFetch_(IWeatherProvider &provider)
 {
-    const auto caps = provider.capabilities();
-    const bool showedBusy = caps.usesCloudFetch && dma_display != nullptr && !isSplashActive();
-    if (showedBusy)
-    {
-        wxv::notify::showNotification(wxv::notify::NotifyId::Busy, myCYAN, myWHITE, "UPDATING");
-    }
-
     const bool ok = provider.fetch();
-    if (showedBusy)
-        refreshVisibleScreen();
     return ok;
 }
 
@@ -277,9 +269,21 @@ void notifyProviderSourceChange(int previousSource, int nextSource)
     resetForecastModelData();
 }
 
-bool fetchActiveProviderData()
+bool fetchActiveProviderData(bool allowInterruptMp3)
 {
-    return runProviderFetch_(activeProvider());
+    if (!allowInterruptMp3 && wxv::audio::isSdMp3Active())
+    {
+        return false;
+    }
+
+    wxv::audio::SdMp3ResumeState resumeState;
+    const bool pausedMp3 = wxv::audio::pauseSdMp3ForInterruption(resumeState);
+    const bool ok = runProviderFetch_(activeProvider());
+    if (pausedMp3)
+    {
+        wxv::audio::resumeSdMp3AfterInterruption(resumeState);
+    }
+    return ok;
 }
 
 bool readActiveProviderSnapshot(WeatherSnapshot &out)

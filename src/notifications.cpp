@@ -128,8 +128,18 @@ static void playNotificationCue(NotifyId id, bool isWaiting) {
   }
 }
 
+static bool shouldSuppressNotification(NotifyId id) {
+  if (id == NotifyId::Busy && !systemBusyMessageEnabled) {
+    return true;
+  }
+  return false;
+}
+
 void showNotification(NotifyId id, uint16_t line1Color, uint16_t line2Color, const String& line2Override) {
   if (dma_display == nullptr) {
+    return;
+  }
+  if (shouldSuppressNotification(id)) {
     return;
   }
 

@@ -40,6 +40,8 @@ void showDisplaySettingsModal()
     autoBrightnessInt = autoBrightness ? 1 : 0;
     static int sceneClockInt;
     sceneClockInt = sceneClockEnabled ? 1 : 0;
+    static int busyMessageInt;
+    busyMessageInt = systemBusyMessageEnabled ? 1 : 0;
     static int brightnessTemp = brightness;
     static int scrollLevelTemp = 3;
     static int vScrollLevelTemp = 3;
@@ -162,6 +164,7 @@ void showDisplaySettingsModal()
 
     addChooserLine("Auto Brightness", &autoBrightnessInt, autoOpts, 2);
     addChooserLine("Scene Clock", &sceneClockInt, autoOpts, 2);
+    addChooserLine("Task Message", &busyMessageInt, autoOpts, 2);
     addNumberLine("Brightness", &brightnessTemp);
     addChooserLine("Scroll Speed", &scrollLevelTemp, speedOpts, 10);
     addChooserLine("Vert Scroll", &vScrollLevelTemp, speedOpts, 10);
@@ -186,6 +189,7 @@ void showDisplaySettingsModal()
         brightness = constrain(brightnessTemp, 1, 100);
         autoBrightness = (autoBrightnessInt > 0);
         sceneClockEnabled = (sceneClockInt > 0);
+        systemBusyMessageEnabled = (busyMessageInt > 0);
         scrollLevel = constrain(scrollLevelTemp, 0, 9);
         scrollSpeed = scrollDelays[scrollLevel];
         verticalScrollLevel = constrain(vScrollLevelTemp, 0, 9);

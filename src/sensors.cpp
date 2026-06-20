@@ -473,6 +473,8 @@ static unsigned long s_lastIrTimestamp = 0;
 static bool s_lastIrWasVirtual = false;
 static IRCodes::WxKey s_lastPhysicalDeliveredKey = IRCodes::WxKey::Unknown;
 static unsigned long s_lastPhysicalDeliveredAt = 0;
+static IRCodes::WxKey s_lastDebouncedKey = IRCodes::WxKey::Unknown;
+static unsigned long s_lastDebouncedAt = 0;
 static const unsigned long IR_PHYSICAL_REPEAT_BLOCK_MS = 180UL;
 // While alarm is firing, any IR key cancels/snoozes it.
 static inline bool isAlarmCancelCode(IRCodes::WxKey /*key*/) { return true; }
@@ -598,9 +600,6 @@ IRCodes::WxKey getIRCodeNonBlocking()
 
 IRCodes::WxKey getIRCodeDebounced(uint16_t debounceMs)
 {
-  static IRCodes::WxKey lastKey = IRCodes::WxKey::Unknown;
-  static unsigned long lastTime = 0;
-
   IRCodes::WxKey key = getIRCodeNonBlocking();
   if (key == IRCodes::WxKey::Unknown)
   {
@@ -614,15 +613,27 @@ IRCodes::WxKey getIRCodeDebounced(uint16_t debounceMs)
   }
 
   unsigned long now = millis();
-  if (key == lastKey && (now - lastTime) < debounceMs)
+  if (key == s_lastDebouncedKey && (now - s_lastDebouncedAt) < debounceMs)
   {
     // Ignore rapid repeats of the same key for navigation-style input.
     return IRCodes::WxKey::Unknown;
   }
 
-  lastKey = key;
-  lastTime = now;
+  s_lastDebouncedKey = key;
+  s_lastDebouncedAt = now;
   return key;
+}
+
+void clearPendingIRInput()
+{
+  portENTER_CRITICAL(&s_virtualIrMux);
+  s_virtualIrHead = 0;
+  s_virtualIrTail = 0;
+  portEXIT_CRITICAL(&s_virtualIrMux);
+
+  s_lastIrWasVirtual = false;
+  s_lastDebouncedKey = IRCodes::WxKey::Unknown;
+  s_lastDebouncedAt = 0;
 }
 
 bool enqueueVirtualIRKey(IRCodes::WxKey key)

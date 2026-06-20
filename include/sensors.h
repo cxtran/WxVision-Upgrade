@@ -74,6 +74,7 @@ IRCodes::WxKey getIRCodeNonBlocking();
 // Used for general navigation so that only value adjustments (which call
 // getIRCodeNonBlocking directly) remain highly responsive.
 IRCodes::WxKey getIRCodeDebounced(uint16_t debounceMs = 200);
+void clearPendingIRInput();
 bool enqueueVirtualIRKey(IRCodes::WxKey key);
 bool enqueueVirtualIRCode(uint32_t code);
 IRCodes::WxKey mapLegacyCodeToKey(uint32_t legacy);

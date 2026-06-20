@@ -67,12 +67,8 @@ SkyStringVector s_skyBriefWrappedLines;
 String s_skyBriefParagraphText;
 size_t s_skyBriefParagraphStartLine = 0;
 unsigned long s_skyBriefParagraphRevealStartMs = 0;
-unsigned long s_skyBriefParagraphLastAdvanceMs = 0;
-bool s_skyBriefParagraphCompleted = false;
 SkyBriefSubpageVector s_skyBriefSubpages;
 size_t s_skyBriefSubpageIndex = 0;
-size_t s_skyBriefVisibleChars = 0;
-unsigned long s_skyBriefNextCharMs = 0;
 
 SkyStringVector wrapSkyBriefText(const String &textRaw, int maxWidthPx);
 SkyBriefPageVector paginateSkyBriefLines(const SkyStringVector &wrappedLines, size_t linesPerPage);
@@ -773,63 +769,10 @@ bool skyBriefPageEndsWithPeriod(size_t pageStartLine)
     return false;
 }
 
-size_t skyBriefSubpageTotalChars()
-{
-    if (s_skyBriefSubpages.empty() || s_skyBriefSubpageIndex >= s_skyBriefSubpages.size())
-        return 0;
-
-    size_t total = 0;
-    const SkyBriefSubpage &currentSubpage = s_skyBriefSubpages[s_skyBriefSubpageIndex];
-    for (size_t i = 0; i < currentSubpage.lines.size(); ++i)
-        total += currentSubpage.lines[i].length();
-    return total;
-}
-
-char skyBriefCharAtVisibleIndex(size_t visibleIndex)
-{
-    if (s_skyBriefSubpages.empty() || s_skyBriefSubpageIndex >= s_skyBriefSubpages.size())
-        return '\0';
-
-    const SkyBriefSubpage &currentSubpage = s_skyBriefSubpages[s_skyBriefSubpageIndex];
-    size_t offset = visibleIndex;
-    for (size_t i = 0; i < currentSubpage.lines.size(); ++i)
-    {
-        const String &line = currentSubpage.lines[i];
-        if (offset < static_cast<size_t>(line.length()))
-            return line.charAt(offset);
-        offset -= static_cast<size_t>(line.length());
-    }
-    return '\0';
-}
-
-bool skyBriefRevealComplete()
-{
-    return s_skyBriefVisibleChars >= skyBriefSubpageTotalChars();
-}
-
-void advanceSkyBriefReveal(unsigned long nowMs)
-{
-    if (skyBriefRevealComplete())
-        return;
-    if (s_skyBriefNextCharMs == 0)
-        s_skyBriefNextCharMs = s_skyBriefParagraphRevealStartMs + kSkyBriefParagraphCharRevealMs;
-
-    while (!skyBriefRevealComplete() && nowMs >= s_skyBriefNextCharMs)
-    {
-        const char currentChar = skyBriefCharAtVisibleIndex(s_skyBriefVisibleChars);
-        ++s_skyBriefVisibleChars;
-        s_skyBriefNextCharMs += kSkyBriefParagraphCharRevealMs + skyBriefCharRevealDelayMs(currentChar);
-    }
-}
-
 void resetSkyBriefParagraphPager(unsigned long nowMs)
 {
     s_skyBriefParagraphStartLine = 0;
     s_skyBriefParagraphRevealStartMs = nowMs;
-    s_skyBriefParagraphLastAdvanceMs = nowMs;
-    s_skyBriefParagraphCompleted = false;
-    s_skyBriefVisibleChars = 0;
-    s_skyBriefNextCharMs = nowMs + kSkyBriefParagraphCharRevealMs;
 }
 
 void syncSkyBriefParagraphState(const wxv::astronomy::SkyFactPage &page, bool forceReset)
@@ -868,10 +811,6 @@ void setSkyBriefParagraphStart(size_t startLine, unsigned long nowMs)
 {
     s_skyBriefParagraphStartLine = startLine;
     s_skyBriefParagraphRevealStartMs = nowMs;
-    s_skyBriefParagraphLastAdvanceMs = nowMs;
-    s_skyBriefParagraphCompleted = false;
-    s_skyBriefVisibleChars = 0;
-    s_skyBriefNextCharMs = nowMs + kSkyBriefParagraphCharRevealMs;
 }
 
 void drawSkyBriefParagraphPage(unsigned long nowMs)
@@ -958,7 +897,6 @@ void advanceSkyBriefParagraphPage(unsigned long nowMs)
         return;
     }
 
-    s_skyBriefParagraphCompleted = true;
     s_skyBriefSubpageIndex = 0;
     setSkyBriefParagraphStart(0, nowMs);
 }
@@ -1322,10 +1260,6 @@ void resetSkyBriefScreenState()
     s_skyBriefParagraphText = "";
     s_skyBriefParagraphStartLine = 0;
     s_skyBriefParagraphRevealStartMs = 0;
-    s_skyBriefParagraphLastAdvanceMs = 0;
-    s_skyBriefParagraphCompleted = false;
-    s_skyBriefVisibleChars = 0;
-    s_skyBriefNextCharMs = 0;
     resetSummaryMarquee();
 }
 

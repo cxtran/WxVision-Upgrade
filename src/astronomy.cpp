@@ -136,12 +136,6 @@ bool validCoordinates(double lat, double lon)
 
 bool resolveCoordinates(double &lat, double &lon)
 {
-    if (!validCoordinates(noaaLatitude, noaaLongitude) &&
-        deviceLocationMode != DEVICE_LOCATION_MODE_LAT_LON)
-    {
-        resolveDeviceLocationCoordinates(true);
-    }
-
     if (validCoordinates(noaaLatitude, noaaLongitude))
     {
         lat = static_cast<double>(noaaLatitude);

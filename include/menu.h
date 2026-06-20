@@ -25,8 +25,11 @@ void handleRight();
 // --- Feature handlers for new System Menu items ---
 void showSystemInfoScreen();
 void showSdDiagnosticsScreen();
-bool isSdMp3PlaybackActive();
 bool isSdMp3PlaybackRunning();
+bool isSdMp3ScreenVisible();
+bool isSdMp3ControlCaptured();
+bool shouldHandleSdMp3Key(IRCodes::WxKey key);
+void prepareSdMp3NavigationEntry();
 void tickSdMp3Playback();
 void handleSdMp3PlaybackIR(IRCodes::WxKey key);
 void showDateTimeModal();

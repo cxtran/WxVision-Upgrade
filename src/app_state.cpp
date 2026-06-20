@@ -39,6 +39,7 @@ AppState &appState()
         humOffset,
         lightGain,
         speakerVolume,
+        notificationVolume,
         mp3Volume,
         alarmSoundMode,
 

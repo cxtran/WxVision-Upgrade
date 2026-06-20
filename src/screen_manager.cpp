@@ -215,6 +215,8 @@ bool isRotationBlocked()
            worldTimeModal.isActive() ||
            manageTzModal.isActive() ||
            scenePreviewModal.isActive() ||
+           currentScreen == SCREEN_MP3_PLAYER ||
+           currentScreen == SCREEN_MP3_BROWSER ||
            isWeatherScenePreviewActive();
 }
 
@@ -317,6 +319,9 @@ bool headingForScreen(ScreenMode mode, const char *&title, const char *&subtitle
         title = "World Time";
         subtitle = nullptr;
         return true;
+    case SCREEN_MP3_PLAYER:
+    case SCREEN_MP3_BROWSER:
+        return false;
     case SCREEN_ASTRONOMY:
 #if WXV_ENABLE_ASTRONOMY
         title = "Astronomy";
@@ -384,6 +389,12 @@ void enterScreen(ScreenMode mode)
         break;
     case SCREEN_WORLD_CLOCK:
         drawWorldClockScreen();
+        break;
+    case SCREEN_MP3_PLAYER:
+        drawSdMp3PlayerScreen();
+        break;
+    case SCREEN_MP3_BROWSER:
+        drawSdMp3BrowserScreen();
         break;
     case SCREEN_ASTRONOMY:
 #if WXV_ENABLE_ASTRONOMY
@@ -570,6 +581,12 @@ void renderScreenContents(ScreenMode mode)
     case SCREEN_WORLD_CLOCK:
         drawWorldClockScreen();
         break;
+    case SCREEN_MP3_PLAYER:
+        drawSdMp3PlayerScreen();
+        break;
+    case SCREEN_MP3_BROWSER:
+        drawSdMp3BrowserScreen();
+        break;
     case SCREEN_ASTRONOMY:
         drawAstronomyScreen();
         break;
@@ -684,7 +701,7 @@ void applyDataSourcePolicies(bool wifiConnected)
         }
         else if (wifiConnected)
         {
-            wxv::provider::fetchActiveProviderData();
+            wxv::provider::fetchActiveProviderData(false);
             pendingCloudBootstrapFetch = false;
             earliestCloudBootstrapFetchMs = 0;
             sourceBootstrapRetryUntilMs = caps.usesCloudFetch ? (nowMs + 15000UL) : 0;
@@ -737,7 +754,7 @@ void applyDataSourcePolicies(bool wifiConnected)
         const auto caps = wxv::provider::activeProvider().capabilities();
         if (caps.usesCloudFetch)
         {
-            wxv::provider::fetchActiveProviderData();
+            wxv::provider::fetchActiveProviderData(false);
             pendingCloudBootstrapFetch = false;
             earliestCloudBootstrapFetchMs = 0;
             lastSourceBootstrapRetryMs = nowMs;
@@ -754,7 +771,7 @@ void applyDataSourcePolicies(bool wifiConnected)
         if (caps.usesCloudFetch &&
             (lastSourceBootstrapRetryMs == 0 || (nowMs - lastSourceBootstrapRetryMs) >= 5000UL))
         {
-            wxv::provider::fetchActiveProviderData();
+            wxv::provider::fetchActiveProviderData(false);
             lastSourceBootstrapRetryMs = nowMs;
         }
     }
@@ -783,6 +800,11 @@ void rotateScreen(int direction)
         return;
     }
 
+    if (next == SCREEN_MP3_PLAYER)
+    {
+        prepareSdMp3NavigationEntry();
+    }
+
     wxv::announce::playUiSound(direction < 0 ? "left" : "right");
     beginScreenTransition(next, millis());
 }
@@ -798,6 +820,11 @@ void transitionToScreen(ScreenMode target, int navigationDirection)
         playScreenRevealEffect(currentScreen);
         noteScreenRotation(millis());
         return;
+    }
+
+    if (next == SCREEN_MP3_PLAYER)
+    {
+        prepareSdMp3NavigationEntry();
     }
 
     if (navigationDirection < 0)

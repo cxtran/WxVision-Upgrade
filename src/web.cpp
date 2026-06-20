@@ -72,6 +72,7 @@ bool otaInProgress = false;
 #define humOffset app.humOffset
 #define lightGain app.lightGain
 #define speakerVolume app.speakerVolume
+#define notificationVolume app.notificationVolume
 #define mp3Volume app.mp3Volume
 #define alarmSoundMode app.alarmSoundMode
 #define alarmEnabled app.alarmEnabled
@@ -703,6 +704,8 @@ static const char *manualScreenLabel(int value)
     return "Current";
   case 6:
     return "Hourly";
+  case 7:
+    return "MP3 Player";
   default:
     return "Main";
   }
@@ -727,6 +730,8 @@ static int manualScreenValueFromName(const String &name)
     return 5;
   if (value == "hourly")
     return 6;
+  if (value == "mp3 player" || value == "mp3")
+    return 7;
   return manualScreen;
 }
 
@@ -2536,6 +2541,7 @@ static void serializeAppDisplaySettings(JsonObject obj)
   obj["verticalScrollSpeed"] = verticalScrollSpeed;
   obj["customMessage"] = customMsg;
   obj["sceneClockEnabled"] = sceneClockEnabled;
+  obj["systemBusyMessageEnabled"] = systemBusyMessageEnabled;
   obj["returnToDefaultSec"] = returnToDefaultSec;
   obj["splashDurationSec"] = splashDurationSec;
 }
@@ -2677,6 +2683,7 @@ static void serializeAppSoundSettings(JsonObject obj)
 {
   obj["enabled"] = speakerVolume > 0;
   obj["speakerVolume"] = speakerVolume;
+  obj["notificationVolume"] = notificationVolume;
   obj["mp3Volume"] = mp3Volume;
   obj["alarmSound"] = alarmSoundMode;
   obj["mp3Mode"] = mp3PlayMode;
@@ -3244,6 +3251,11 @@ static bool applyAppDisplaySettings(JsonObjectConst obj, JsonObject fieldErrors,
   if (!obj["sceneClockEnabled"].isNull())
   {
     sceneClockEnabled = obj["sceneClockEnabled"].as<bool>();
+    dirty.display = true;
+  }
+  if (!obj["systemBusyMessageEnabled"].isNull())
+  {
+    systemBusyMessageEnabled = obj["systemBusyMessageEnabled"].as<bool>();
     dirty.display = true;
   }
   if (!obj["returnToDefaultSec"].isNull())
@@ -4055,6 +4067,17 @@ static bool applyAppSoundSettings(JsonObjectConst obj, JsonObject fieldErrors, A
     else
     {
       mp3Volume = value;
+      dirty.device = true;
+    }
+  }
+  if (!obj["notificationVolume"].isNull())
+  {
+    int value = obj["notificationVolume"].as<int>();
+    if (value < 0 || value > 100)
+      setFieldError(fieldErrors, "notificationVolume", "must be between 0 and 100");
+    else
+    {
+      notificationVolume = value;
       dirty.device = true;
     }
   }
@@ -4931,6 +4954,10 @@ static const char *screenModeLabel(ScreenMode mode)
     return "Clock";
   case SCREEN_WORLD_CLOCK:
     return "World Clock";
+  case SCREEN_MP3_PLAYER:
+    return "MP3 Player";
+  case SCREEN_MP3_BROWSER:
+    return "MP3 Browser";
   case SCREEN_ASTRONOMY:
 #if WXV_ENABLE_ASTRONOMY
     return "Astronomy";
@@ -5988,6 +6015,7 @@ void setupWebServer() {
       forecastUi["iconSize"] = forecastIconSize;
       doc["customMsg"]        = customMsg;
       doc["speakerVolume"]    = speakerVolume;
+      doc["notificationVolume"] = notificationVolume;
       doc["mp3Volume"]        = mp3Volume;
       doc["mp3Mode"]          = mp3PlayMode;
       doc["alarmSound"]       = alarmSoundMode;
@@ -6224,8 +6252,12 @@ void setupWebServer() {
           mp3Volume = constrain(doc["mp3Volume"].as<int>(), 0, 100);
           dirtyDevice = true;
         }
+        if (!doc["notificationVolume"].isNull()) {
+          notificationVolume = constrain(doc["notificationVolume"].as<int>(), 0, 100);
+          dirtyDevice = true;
+        }
         if (!doc["mp3Mode"].isNull()) {
-          mp3PlayMode = constrain(doc["mp3Mode"].as<int>(), 0, 2);
+      mp3PlayMode = constrain(doc["mp3Mode"].as<int>(), 0, 3);
           dirtyDevice = true;
         }
         if (!doc["alarmSound"].isNull()) {

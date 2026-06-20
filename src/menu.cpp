@@ -191,29 +191,28 @@ const char *systemMenu[] = {"System Info", "Date & Time", "Units", "WiFi Signal 
 const int systemCount = sizeof(systemMenu) / sizeof(systemMenu[0]);
 
 namespace {
-void persistSharedAudioVolume()
+void persistNotificationVolume()
 {
     Preferences prefs;
     if (prefs.begin("visionwx", false))
     {
-        prefs.putInt("mp3Vol", constrain(mp3Volume, 0, 100));
+        prefs.putInt("notifVol", constrain(notificationVolume, 0, 100));
         prefs.end();
     }
 }
 
-bool adjustSharedAudioVolume(int delta, const char *uiSound)
+bool adjustNotificationVolume(int delta, const char *uiSound)
 {
-    const int nextVolume = constrain(mp3Volume + delta, 0, 100);
-    if (nextVolume == mp3Volume)
+    const int nextVolume = constrain(notificationVolume + delta, 0, 100);
+    if (nextVolume == notificationVolume)
     {
         wxv::announce::playUiSound("nav_error");
         return true;
     }
 
-    mp3Volume = nextVolume;
-    wxv::audio::setSdMp3VolumePercent(mp3Volume);
+    notificationVolume = nextVolume;
     wxv::announce::refreshOutputVolume();
-    persistSharedAudioVolume();
+    persistNotificationVolume();
     wxv::announce::playUiSound(uiSound);
     return true;
 }
@@ -222,6 +221,9 @@ bool adjustSharedAudioVolume(int delta, const char *uiSound)
 bool handleGlobalIRKey(IRCodes::WxKey key)
 {
     if (key == IRCodes::WxKey::Unknown)
+        return false;
+
+    if (isSdMp3ControlCaptured())
         return false;
 
     if (key == IRCodes::WxKey::Screen)
@@ -243,11 +245,11 @@ bool handleGlobalIRKey(IRCodes::WxKey key)
     }
     if (key == IRCodes::WxKey::VolumeUp)
     {
-        return adjustSharedAudioVolume(+5, "volume_up");
+        return adjustNotificationVolume(+5, "volume_up");
     }
     if (key == IRCodes::WxKey::VolumeDown)
     {
-        return adjustSharedAudioVolume(-5, "volume_down");
+        return adjustNotificationVolume(-5, "volume_down");
     }
     return false;
 }
@@ -265,7 +267,11 @@ void handleIRKey(IRCodes::WxKey key)
     if (key == IRCodes::WxKey::Ok && millis() < s_menuOkGuardUntilMs)
         return;
 
-    Serial.printf("IR Key: %s\n", IRCodes::keyName(key));
+    if (shouldHandleSdMp3Key(key))
+    {
+        handleSdMp3PlaybackIR(key);
+        return;
+    }
 
     if (handleGlobalIRKey(key))
     {

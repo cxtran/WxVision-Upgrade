@@ -99,7 +99,7 @@ String normalizedSummaryKey(const char *line1, const char *line2)
 
 bool playForecastSummaryAudio(const ForecastSummaryMessage &msg)
 {
-    if (!msg.available || wxv::announce::isActive() || wxv::audio::isSdMp3Active())
+    if (!msg.available || wxv::announce::isActive())
         return false;
 
     constexpr const char *kForecastDir = "/audio/forecast/";

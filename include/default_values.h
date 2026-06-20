@@ -138,6 +138,7 @@ struct DefaultConfig {
   int returnToDefaultSec;    // 0 disables auto-return, otherwise timeout in seconds
   int splashDurationSec;      // 1..10
   int speakerVolume;          // 0..100
+  int notificationVolume;     // 0..100
   int mp3Volume;              // 0..100
   int alarmSoundMode;         // shared chime catalog index
   int forecastLinesPerDay;    // 2..3
@@ -265,6 +266,7 @@ static const DefaultConfig kDefaults = {
     0,          // returnToDefaultSec
     3,          // splashDurationSec
     kSoundVolumeDefault,        // speakerVolume
+    50,         // notificationVolume
     50,         // mp3Volume
     0,          // alarmSoundMode
     3,          // forecastLinesPerDay

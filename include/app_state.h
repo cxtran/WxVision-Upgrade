@@ -39,6 +39,7 @@ struct AppState
     int &humOffset;
     int &lightGain;
     int &speakerVolume;
+    int &notificationVolume;
     int &mp3Volume;
     int &alarmSoundMode;
 

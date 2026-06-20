@@ -139,6 +139,34 @@ uint16_t keyboardBtnBorder() { return rgb(255, 255, 0); }
 uint16_t keyboardBtnFg() { return rgb(255, 255, 255); }
 uint16_t keyboardBtnSelFg() { return rgb(0, 0, 0); }
 
+uint16_t mp3Accent() { return isNightTheme() ? rgb(168, 188, 236) : rgb(244, 180, 68); }
+uint16_t mp3Background() { return isNightTheme() ? rgb(2, 4, 10) : rgb(0, 0, 0); }
+uint16_t mp3TitleBg() { return isNightTheme() ? rgb(8, 10, 20) : keyboardTitleBg(); }
+uint16_t mp3TitleFg() { return isNightTheme() ? rgb(212, 222, 246) : keyboardTitleFg(); }
+uint16_t mp3TitleUnderline() { return isNightTheme() ? rgb(72, 86, 124) : keyboardTitleFg(); }
+uint16_t mp3TimeText() { return isNightTheme() ? rgb(154, 186, 236) : rgb(0, 255, 255); }
+uint16_t mp3ProgressBg() { return isNightTheme() ? rgb(18, 24, 38) : rgb(24, 37, 50); }
+uint16_t mp3VizFrame() { return isNightTheme() ? rgb(56, 68, 98) : rgb(41, 65, 79); }
+uint16_t mp3VizBg() { return isNightTheme() ? rgb(6, 8, 16) : rgb(18, 26, 36); }
+uint16_t mp3VizBarLow() { return isNightTheme() ? rgb(84, 142, 228) : rgb(57, 211, 83); }
+uint16_t mp3VizBarMid() { return isNightTheme() ? rgb(164, 196, 255) : rgb(253, 216, 53); }
+uint16_t mp3VizBarHigh() { return isNightTheme() ? rgb(220, 230, 255) : rgb(239, 83, 80); }
+uint16_t mp3VizPeak() { return isNightTheme() ? rgb(242, 246, 255) : rgb(255, 255, 255); }
+uint16_t mp3BrowserRowDivider() { return isNightTheme() ? rgb(30, 38, 58) : rgb(36, 28, 20); }
+uint16_t mp3BrowserText() { return isNightTheme() ? rgb(214, 224, 244) : rgb(255, 255, 255); }
+uint16_t mp3BrowserDirIcon() { return isNightTheme() ? rgb(150, 178, 232) : rgb(255, 210, 96); }
+uint16_t mp3BrowserPlayBg() { return isNightTheme() ? rgb(14, 22, 38) : rgb(64, 42, 18); }
+uint16_t mp3BrowserPlayFg() { return isNightTheme() ? rgb(184, 206, 246) : mp3Accent(); }
+uint16_t mp3ButtonBg() { return isNightTheme() ? rgb(12, 16, 28) : keyboardBtnBg(); }
+uint16_t mp3ButtonBorder() { return isNightTheme() ? rgb(74, 92, 132) : keyboardBtnBorder(); }
+uint16_t mp3ButtonFg() { return isNightTheme() ? rgb(204, 216, 242) : keyboardBtnFg(); }
+uint16_t mp3ButtonSelBg() { return isNightTheme() ? rgb(136, 160, 220) : keyboardBtnSelBg(); }
+uint16_t mp3ButtonSelFg() { return isNightTheme() ? rgb(6, 10, 18) : keyboardBtnSelFg(); }
+uint16_t mp3ButtonCancelBg() { return isNightTheme() ? rgb(42, 14, 22) : keyboardBtnCancelBg(); }
+uint16_t mp3ButtonCancelBorder() { return isNightTheme() ? rgb(182, 92, 112) : keyboardBtnCancelBorder(); }
+uint16_t mp3ButtonCancelFg() { return isNightTheme() ? rgb(244, 230, 236) : keyboardBtnCancelFg(); }
+uint16_t mp3ButtonCancelSelBg() { return isNightTheme() ? rgb(182, 86, 110) : keyboardBtnCancelBgSel(); }
+
 uint16_t worldHeaderNight() { return rgb(120, 120, 180); }
 uint16_t worldHeaderDay() { return rgb(180, 220, 255); }
 uint16_t noaaLinePrimary() { return rgb(235, 245, 255); }

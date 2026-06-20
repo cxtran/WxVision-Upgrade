@@ -68,6 +68,8 @@ enum ScreenMode {
     SCREEN_HOURLY,
     SCREEN_CLOCK,
     SCREEN_WORLD_CLOCK,
+    SCREEN_MP3_PLAYER,
+    SCREEN_MP3_BROWSER,
     SCREEN_ASTRONOMY,
     SCREEN_SKY_BRIEF,
     SCREEN_LUNAR_LUCK,
@@ -125,6 +127,7 @@ void scrollWeatherDetails();
 
 void drawOWMScreen();
 void drawClockScreen(); 
+void drawSdMp3PlayerScreen();
 void displayClock();
 void displayDate();
 void drawClockTimeLine(const DateTime &now, bool alarmActive);
@@ -178,3 +181,4 @@ void splashUpdate(const char* status, uint8_t step, uint8_t total);
 void splashEnd();
 bool isSplashActive();
 void splashLockout(bool locked = true);
+void drawSdMp3BrowserScreen();

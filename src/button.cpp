@@ -28,6 +28,8 @@ bool shouldRotateScreenDirectlyFromButton()
          !inKeyboardMode &&
          !isSectionHeadingActive() &&
          !isTemporaryAlertActive() &&
+         !isSdMp3ControlCaptured() &&
+         !isSdMp3ScreenVisible() &&
          currentScreen != SCREEN_NOAA_ALERT;
 }
 
@@ -121,7 +123,11 @@ void getButton(){
   if (lastCtr == HIGH && ctr == LOW && (now - lastCtrEdgeMs) >= debounceMs) {
     lastCtrEdgeMs = now;
     if (isAlarmCurrentlyActive()) cancelActiveAlarm();
-    if (!menuActive)
+    if (shouldHandleSdMp3Key(IRCodes::WxKey::Ok))
+    {
+      enqueueVirtualIRKey(IRCodes::WxKey::Ok);
+    }
+    else if (!menuActive)
     {
       wxv::announce::playUiSound("select");
       menuActive = true;

@@ -77,12 +77,14 @@ const int scrollDelays[] = {
     wxv::defaults::kScrollDelays[9]};
 bool autoBrightness = wxv::defaults::kDefaults.autoBrightnessEnabled;
 bool sceneClockEnabled = wxv::defaults::kDefaults.sceneClockEnabled;
+bool systemBusyMessageEnabled = false;
 int returnToDefaultSec = wxv::defaults::kDefaults.returnToDefaultSec;
 int splashDurationSec = wxv::defaults::kDefaults.splashDurationSec;
 bool themeRefreshPending = false;
 int speakerVolume = wxv::defaults::kDefaults.speakerVolume;
+int notificationVolume = wxv::defaults::kDefaults.notificationVolume;
 int mp3Volume = wxv::defaults::kDefaults.mp3Volume;
-int mp3PlayMode = 1;
+int mp3PlayMode = 0;
 int alarmSoundMode = wxv::defaults::kDefaults.alarmSoundMode; // 0=Tone,1=FurElise,2=SwanLake,3=TurkeyMarch,4=Moonlight
 int forecastLinesPerDay = wxv::defaults::kDefaults.forecastLinesPerDay;
 int forecastPauseMs = wxv::defaults::kDefaults.forecastPauseMs;
@@ -1822,23 +1824,28 @@ void loadSettings() {
     verticalScrollSpeed = scrollDelays[verticalScrollLevel];
     customMsg    = prefs.getString("customMsg", "");
     autoBrightness = prefs.getBool("autoBrightness", wxv::defaults::kDefaults.autoBrightnessEnabled);
-      sceneClockEnabled = prefs.getBool("sceneClock", wxv::defaults::kDefaults.sceneClockEnabled);
-      returnToDefaultSec = prefs.getInt("returnDefSec", wxv::defaults::kDefaults.returnToDefaultSec);
-      returnToDefaultSec = constrain(returnToDefaultSec, 0, 3600);
-      splashDurationSec = prefs.getInt("splashDur", wxv::defaults::kDefaults.splashDurationSec);
-      splashDurationSec = constrain(splashDurationSec, 1, 10);
-      const int storedSpeakerVolume = prefs.isKey("speakerVol")
-                                          ? prefs.getInt("speakerVol", wxv::defaults::kDefaults.speakerVolume)
-                                          : prefs.getInt("buzzVol", wxv::defaults::kDefaults.speakerVolume);
-      speakerVolume = constrain(storedSpeakerVolume, 0, 100);
-      mp3Volume = constrain(prefs.getInt("mp3Vol", wxv::defaults::kDefaults.mp3Volume), 0, 100);
-      mp3PlayMode = constrain(prefs.getInt("mp3Mode", 1), 0, 2);
-      alarmSoundMode = wxv::audio::clampChimeIndex(prefs.getInt("alarmSound", wxv::defaults::kDefaults.alarmSoundMode));
-      forecastLinesPerDay = constrain(prefs.getInt("fcLines", wxv::defaults::kDefaults.forecastLinesPerDay), 2, 3);
-      forecastPauseMs = constrain(prefs.getInt("fcPause", wxv::defaults::kDefaults.forecastPauseMs), 0, 10000);
-      forecastIconSize = prefs.getInt("fcIcon", wxv::defaults::kDefaults.forecastIconSize);
-      if (forecastIconSize != 0 && forecastIconSize != 16)
-          forecastIconSize = 16;
+    sceneClockEnabled = prefs.getBool("sceneClock", wxv::defaults::kDefaults.sceneClockEnabled);
+    systemBusyMessageEnabled = prefs.getBool("busyMsg", false);
+    returnToDefaultSec = prefs.getInt("returnDefSec", wxv::defaults::kDefaults.returnToDefaultSec);
+    returnToDefaultSec = constrain(returnToDefaultSec, 0, 3600);
+    splashDurationSec = prefs.getInt("splashDur", wxv::defaults::kDefaults.splashDurationSec);
+    splashDurationSec = constrain(splashDurationSec, 1, 10);
+    const int storedSpeakerVolume = prefs.isKey("speakerVol")
+                                        ? prefs.getInt("speakerVol", wxv::defaults::kDefaults.speakerVolume)
+                                        : prefs.getInt("buzzVol", wxv::defaults::kDefaults.speakerVolume);
+    speakerVolume = constrain(storedSpeakerVolume, 0, 100);
+    const int storedNotificationVolume = prefs.isKey("notifVol")
+                                             ? prefs.getInt("notifVol", wxv::defaults::kDefaults.notificationVolume)
+                                             : prefs.getInt("mp3Vol", wxv::defaults::kDefaults.notificationVolume);
+    notificationVolume = constrain(storedNotificationVolume, 0, 100);
+    mp3Volume = constrain(prefs.getInt("mp3Vol", wxv::defaults::kDefaults.mp3Volume), 0, 100);
+    mp3PlayMode = constrain(prefs.getInt("mp3Mode", 0), 0, 3);
+    alarmSoundMode = wxv::audio::clampChimeIndex(prefs.getInt("alarmSound", wxv::defaults::kDefaults.alarmSoundMode));
+    forecastLinesPerDay = constrain(prefs.getInt("fcLines", wxv::defaults::kDefaults.forecastLinesPerDay), 2, 3);
+    forecastPauseMs = constrain(prefs.getInt("fcPause", wxv::defaults::kDefaults.forecastPauseMs), 0, 10000);
+    forecastIconSize = prefs.getInt("fcIcon", wxv::defaults::kDefaults.forecastIconSize);
+    if (forecastIconSize != 0 && forecastIconSize != 16)
+        forecastIconSize = 16;
 
     // Weather
     owmCity      = prefs.getString("owmCity", "");
@@ -1917,10 +1924,6 @@ void loadSettings() {
 }
 
 void saveDeviceSettings() {
-    const bool showedBusy = dma_display != nullptr && !isSplashActive();
-    if (dma_display != nullptr && !isSplashActive()) {
-        wxv::notify::showNotification(wxv::notify::NotifyId::Busy, myCYAN, myWHITE, "SAVING");
-    }
     prefs.begin("visionwx", false);
     prefs.putString("wifiSSID", wifiSSID);
     prefs.putString("wifiPass", wifiPass);
@@ -1934,13 +1937,11 @@ void saveDeviceSettings() {
     if (prefs.isKey("buzzVol")) {
         prefs.remove("buzzVol");
     }
+    prefs.putInt("notifVol", constrain(notificationVolume, 0, 100));
     prefs.putInt("mp3Vol", constrain(mp3Volume, 0, 100));
-    prefs.putInt("mp3Mode", constrain(mp3PlayMode, 0, 2));
+    prefs.putInt("mp3Mode", constrain(mp3PlayMode, 0, 3));
     prefs.putInt("alarmSound", wxv::audio::clampChimeIndex(alarmSoundMode));
     prefs.end();
-    if (showedBusy) {
-        refreshVisibleScreen();
-    }
     // Units are saved via saveUnits() (see saveAllSettings())
 }
 
@@ -1956,6 +1957,7 @@ void saveDisplaySettings() {
         prefs.putInt("nightThemeStart", normalizeThemeScheduleMinutes(nightThemeStartMinutes));
         prefs.putBool("autoBrightness", autoBrightness);
         prefs.putBool("sceneClock", sceneClockEnabled);
+        prefs.putBool("busyMsg", systemBusyMessageEnabled);
         prefs.putInt("brightness", brightness);
         prefs.putInt("scrollLevel", scrollLevel);  // persist level only
         prefs.putInt("vScrollLevel", verticalScrollLevel);

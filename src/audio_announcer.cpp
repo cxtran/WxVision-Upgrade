@@ -54,6 +54,8 @@ namespace wxv::announce
         unsigned long g_nextClipStartMs = 0;
         bool g_active = false;
         uint32_t g_lastWavServiceUs = 0;
+        bool g_resumeSdMp3AfterAnnouncement = false;
+        wxv::audio::SdMp3ResumeState g_resumeSdMp3State;
 
         std::unique_ptr<AudioFileSourceSD> g_file;
         std::unique_ptr<AudioFileSourceBuffer> g_bufferedFile;
@@ -66,10 +68,7 @@ namespace wxv::announce
         float volumePercentToGain(int volumePercent)
         {
             const int clamped = constrain(volumePercent, 0, 100);
-            const float normalized = static_cast<float>(clamped) / 100.0f;
-            // Match MP3 playback so spoken clips reach a fuller level without
-            // pushing the I2S output into harsh distortion.
-            return 0.03f + (1.07f * powf(normalized, 1.7f));
+            return static_cast<float>(clamped) / 100.0f;
         }
 
         int effectiveAudioVolumePercent(int contentPercent)
@@ -380,6 +379,15 @@ namespace wxv::announce
             }
 
             setupSpeaker();
+
+            if (g_resumeSdMp3AfterAnnouncement &&
+                !isAlarmCurrentlyActive())
+            {
+                g_resumeSdMp3AfterAnnouncement = false;
+                const wxv::audio::SdMp3ResumeState resumeState = g_resumeSdMp3State;
+                g_resumeSdMp3State = wxv::audio::SdMp3ResumeState{};
+                wxv::audio::resumeSdMp3AfterInterruption(resumeState);
+            }
         }
 
         bool ensureSdReady()
@@ -1207,7 +1215,7 @@ namespace wxv::announce
             g_out->SetUseAPLL();
 #endif
             g_out->SetOutputModeMono(true);
-            const float baseGain = volumePercentToGain(effectiveAudioVolumePercent(mp3Volume));
+            const float baseGain = volumePercentToGain(effectiveAudioVolumePercent(notificationVolume));
             const float clipGain = constrain(baseGain * clipGainScaleForPath(path), 0.01f, 0.95f);
             g_out->SetGain(clipGain);
             if (createdOutput && !g_out->begin())
@@ -1243,7 +1251,12 @@ namespace wxv::announce
 
             if (wxv::audio::isSdMp3Active())
             {
-                wxv::audio::stopSdMp3();
+                g_resumeSdMp3AfterAnnouncement = wxv::audio::pauseSdMp3ForInterruption(g_resumeSdMp3State);
+            }
+            else
+            {
+                g_resumeSdMp3AfterAnnouncement = false;
+                g_resumeSdMp3State = wxv::audio::SdMp3ResumeState{};
             }
 
             if (g_clipQueue.empty())
@@ -1768,7 +1781,7 @@ namespace wxv::announce
             activePath = g_clipQueue[g_clipIndex];
         }
 
-        const float baseGain = volumePercentToGain(effectiveAudioVolumePercent(mp3Volume));
+        const float baseGain = volumePercentToGain(effectiveAudioVolumePercent(notificationVolume));
         const float clipGain = constrain(baseGain * clipGainScaleForPath(activePath), 0.01f, 0.95f);
         return g_out->SetGain(clipGain);
     }

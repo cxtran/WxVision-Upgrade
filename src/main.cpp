@@ -70,6 +70,7 @@ const ScreenMode InfoScreenModes[] = {
     SCREEN_CLOCK,
     SCREEN_OWM,
     SCREEN_WORLD_CLOCK,
+    SCREEN_MP3_PLAYER,
 #if WXV_ENABLE_ASTRONOMY
     SCREEN_ASTRONOMY,
 #endif
@@ -916,12 +917,18 @@ void loop()
             resetSkyBriefScreenState();
     }
 
+    // Keep audio fed before any background update work begins.
+    tickSdMp3Playback();
+    wxv::announce::tick();
+
     // === [1] --- Always-on background tasks --- ===
     // --- Fetch new forecast data every 15 minutes ---
     if (wifiConnected && wxv::provider::sourceIsForecastModel(dataSource) && (now - lastForecast > 15 * 60 * 1000))
     {
-        wxv::provider::fetchActiveProviderData();
-        lastForecast = now;
+        if (wxv::provider::fetchActiveProviderData(false))
+        {
+            lastForecast = now;
+        }
     }
 
     // Open-Meteo bootstrap retry: if no parsed data yet, retry sooner than 15 minutes.
@@ -931,8 +938,10 @@ void loop()
         bool missingOpenMeteoData = (forecast.numDays <= 0 && forecast.numHours <= 0) || isnan(currentCond.temp);
         if (missingOpenMeteoData && (now - lastOpenMeteoBootstrapTry > 60000UL))
         {
-            wxv::provider::fetchActiveProviderData();
-            lastOpenMeteoBootstrapTry = now;
+            if (wxv::provider::fetchActiveProviderData(false))
+            {
+                lastOpenMeteoBootstrapTry = now;
+            }
         }
     }
 
@@ -942,8 +951,10 @@ void loop()
         bool missingOwmData = (forecast.numDays <= 0 && forecast.numHours <= 0) || isnan(currentCond.temp);
         if (missingOwmData && (now - lastOwmBootstrapTry > 60000UL))
         {
-            wxv::provider::fetchActiveProviderData();
-            lastOwmBootstrapTry = now;
+            if (wxv::provider::fetchActiveProviderData(false))
+            {
+                lastOwmBootstrapTry = now;
+            }
         }
     }
 
@@ -955,7 +966,7 @@ void loop()
     // --- BEGIN WORLD TIME WEATHER ---
     // Keep world-time weather fetching active even while the world clock screen is shown,
     // otherwise entries near the end of the list can stay in "Updating..." too long.
-    worldTimeWeatherTick(true);
+    worldTimeWeatherTick(!isSdMp3PlaybackRunning());
     // --- END WORLD TIME WEATHER ---
 
     // --- Physical button handling (active low) ---
@@ -1180,17 +1191,6 @@ void loop()
     {
         setupPromptModal.tick();
         setupPromptModal.handleIR(IRCodes::legacyCodeForKey(getIRCodeNonBlocking()));
-        delay(5);
-        return;
-    }
-
-    if (isSdMp3PlaybackActive())
-    {
-        IRCodes::WxKey key = getIRCodeNonBlocking();
-        if (key != IRCodes::WxKey::Unknown)
-        {
-            handleSdMp3PlaybackIR(key);
-        }
         delay(5);
         return;
     }
@@ -1493,9 +1493,18 @@ void loop()
         return;
     }
     // --- 6. No modal/menu/keyboard/InfoScreen active: handle IR for menu or screen rotation ---
-    IRCodes::WxKey key = (WXV_ENABLE_LUNAR_CALENDAR && WXV_ENABLE_LUNAR_LUCK && currentScreen == SCREEN_LUNAR_LUCK)
-                             ? getIRCodeNonBlocking()
-                             : getIRCodeDebounced();
+    const bool useFastMp3Input = isSdMp3ScreenVisible();
+    IRCodes::WxKey key =
+        ((WXV_ENABLE_LUNAR_CALENDAR && WXV_ENABLE_LUNAR_LUCK && currentScreen == SCREEN_LUNAR_LUCK) ||
+         useFastMp3Input)
+            ? getIRCodeNonBlocking()
+            : getIRCodeDebounced();
+    if (shouldHandleSdMp3Key(key))
+    {
+        handleSdMp3PlaybackIR(key);
+        noteScreenRotation(millis());
+        return;
+    }
     uint32_t code = IRCodes::legacyCodeForKey(key);
     if (WXV_ENABLE_LUNAR_CALENDAR && WXV_ENABLE_LUNAR_LUCK && currentScreen == SCREEN_LUNAR_LUCK)
     {

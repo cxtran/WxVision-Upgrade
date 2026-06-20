@@ -85,6 +85,7 @@ extern int scrollLevel;      // <-- fixed name (was scrollingLevel)
 extern int verticalScrollLevel;
 extern bool autoBrightness;
 extern bool sceneClockEnabled;
+extern bool systemBusyMessageEnabled;
 extern int returnToDefaultSec; // 0 disables auto-return to the default screen
 extern int splashDurationSec; // minimum splash display time
 extern bool themeRefreshPending;
@@ -134,8 +135,9 @@ extern bool envAlertCo2Enabled;
 extern bool envAlertTempEnabled;
 extern bool envAlertHumidityEnabled;
 extern int speakerVolume;  // 0-100
+extern int notificationVolume; // 0-100
 extern int mp3Volume;      // 0-100
-extern int mp3PlayMode;    // 0 = Play One, 1 = Continue Next, 2 = Repeat
+extern int mp3PlayMode;    // 0 = Continue, 1 = Repeat 1, 2 = All, 3 = Shuffle
 extern int alarmSoundMode; // index into the shared /audio/chimes catalog
 
 void loadSettings();
