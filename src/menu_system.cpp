@@ -2886,17 +2886,7 @@ void drawSdMp3PlayerAppScreen()
         dma_display->fillRect(0, 24, PANEL_RES_X, 8, ui_theme::mp3Background());
     }
 
-    if (g_sdMp3PlayerUiPhase == SdMp3PlayerUiPhase::Interrupted)
-    {
-        dma_display->fillRect(0, vizFrameY, PANEL_RES_X, vizFrameH, ui_theme::mp3Background());
-        const int pauseY = vizFrameY + (vizFrameH / 2) - 2;
-        dma_display->drawFastHLine(4, pauseY, 6, ui_theme::mp3VizPeak());
-        dma_display->drawFastHLine(4, pauseY + 2, 6, ui_theme::mp3VizPeak());
-        dma_display->setTextColor(ui_theme::mp3TimeText());
-        dma_display->setCursor(14, max(vizFrameY + 1, pauseY - 2));
-        dma_display->print("Paused");
-    }
-    else if (g_sdMp3PlayerUiPhase == SdMp3PlayerUiPhase::Loading)
+    if (g_sdMp3PlayerUiPhase == SdMp3PlayerUiPhase::Loading)
     {
         drawMp3LoadingVisualization(vizFrameY, vizFrameH);
     }
@@ -3679,6 +3669,9 @@ bool shouldHandleSdMp3Key(IRCodes::WxKey key)
         case IRCodes::WxKey::Down:
         case IRCodes::WxKey::Left:
         case IRCodes::WxKey::Right:
+        case IRCodes::WxKey::Previous:
+        case IRCodes::WxKey::Next:
+        case IRCodes::WxKey::PlayStop:
         case IRCodes::WxKey::Ok:
         case IRCodes::WxKey::Cancel:
         case IRCodes::WxKey::VolumeUp:
@@ -3700,6 +3693,9 @@ bool shouldHandleSdMp3Key(IRCodes::WxKey key)
             case IRCodes::WxKey::Down:
             case IRCodes::WxKey::Left:
             case IRCodes::WxKey::Right:
+            case IRCodes::WxKey::Previous:
+            case IRCodes::WxKey::Next:
+            case IRCodes::WxKey::PlayStop:
             case IRCodes::WxKey::Ok:
             case IRCodes::WxKey::Cancel:
             case IRCodes::WxKey::VolumeUp:
@@ -3726,6 +3722,9 @@ bool shouldHandleSdMp3Key(IRCodes::WxKey key)
         case IRCodes::WxKey::Down:
         case IRCodes::WxKey::Left:
         case IRCodes::WxKey::Right:
+        case IRCodes::WxKey::Previous:
+        case IRCodes::WxKey::Next:
+        case IRCodes::WxKey::PlayStop:
         case IRCodes::WxKey::Cancel:
         case IRCodes::WxKey::VolumeUp:
         case IRCodes::WxKey::VolumeDown:
@@ -3748,6 +3747,68 @@ void prepareSdMp3NavigationEntry()
 bool isSdMp3PlaybackRunning()
 {
     return wxv::audio::isSdMp3Active();
+}
+
+bool handleGlobalSdMp3TransportKey(IRCodes::WxKey key)
+{
+    switch (key)
+    {
+    case IRCodes::WxKey::Previous:
+        if (g_sdMp3PlaylistPaths.empty())
+            return false;
+        if (wxv::audio::isSdMp3Active())
+            wxv::audio::stopSdMp3();
+        return startPlaybackFromPlaylistIndex(
+            (g_sdMp3PlaylistIndex == 0) ? (g_sdMp3PlaylistPaths.size() - 1) : (g_sdMp3PlaylistIndex - 1),
+            false);
+    case IRCodes::WxKey::Next:
+        if (g_sdMp3PlaylistPaths.empty())
+            return false;
+        if (wxv::audio::isSdMp3Active())
+            wxv::audio::stopSdMp3();
+        return startPlaybackFromPlaylistIndex((g_sdMp3PlaylistIndex + 1) % g_sdMp3PlaylistPaths.size(), false);
+    case IRCodes::WxKey::PlayStop:
+    {
+        if (wxv::audio::isSdMp3Active())
+        {
+            wxv::audio::stopSdMp3();
+            return true;
+        }
+
+        ensureSdMp3DefaultTrackSelection();
+        if (!g_sdMp3PlaylistPaths.empty())
+            return startPlaybackFromPlaylistIndex(g_sdMp3PlaylistIndex, false);
+        if (g_selectedSdMp3Path.isEmpty())
+            return false;
+
+        const String trackPath = g_selectedSdMp3Path;
+        const String parentPath = browserParentPath(trackPath);
+        if (!buildSdMp3PlaylistFromCurrentFolder(parentPath, trackPath) &&
+            !buildSdMp3SingleTrackPlaylist(trackPath))
+            return false;
+        return startPlaybackFromPlaylistIndex(g_sdMp3PlaylistIndex, false);
+    }
+    default:
+        return false;
+    }
+}
+
+bool handleGlobalSdMp3VolumeKey(IRCodes::WxKey key)
+{
+    if (!wxv::audio::isSdMp3Active())
+        return false;
+
+    switch (key)
+    {
+    case IRCodes::WxKey::VolumeDown:
+        adjustSdMp3Volume(-1);
+        return true;
+    case IRCodes::WxKey::VolumeUp:
+        adjustSdMp3Volume(+1);
+        return true;
+    default:
+        return false;
+    }
 }
 
 void exitSdMp3Screen()
@@ -3822,7 +3883,8 @@ void tickSdMp3Playback()
                 if (selectNextSdMp3PlaylistIndex(nextIndex))
                 {
                     g_sdMp3PlaylistIndex = nextIndex;
-                    startPlaybackFromPlaylistIndex(g_sdMp3PlaylistIndex);
+                    const bool keepPlayerVisible = (currentScreen == SCREEN_MP3_PLAYER);
+                    startPlaybackFromPlaylistIndex(g_sdMp3PlaylistIndex, keepPlayerVisible);
                     return;
                 }
             }
@@ -3865,6 +3927,18 @@ void handleSdMp3PlaybackIR(IRCodes::WxKey key)
     }
 
     noteSdMp3PlayerInteraction();
+    if (key == IRCodes::WxKey::Previous ||
+        key == IRCodes::WxKey::Next ||
+        key == IRCodes::WxKey::PlayStop)
+    {
+        if (handleGlobalSdMp3TransportKey(key) &&
+            !isSectionHeadingActive() && !isTemporaryAlertActive())
+        {
+            renderSdMp3App(true);
+        }
+        return;
+    }
+
     if (currentScreen == SCREEN_MP3_PLAYER && isSdMp3CompactPlayerUiVisible())
     {
         requestSdMp3CompactPlayerLayout(false);

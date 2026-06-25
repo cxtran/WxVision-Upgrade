@@ -23,6 +23,16 @@ extern int dtHourlyAnnounce;
 extern int dtHourlySoundMode;
 extern int unitTempSel, unitPressSel, unitClockSel, unitWindSel, unitPrecipSel, unitDistanceSel;
 
+namespace
+{
+int s_initialDtYear = 2000;
+int s_initialDtMonth = 1;
+int s_initialDtDay = 1;
+int s_initialDtHour = 0;
+int s_initialDtMinute = 0;
+int s_initialDtSecond = 0;
+}
+
 void showDateTimeModal()
 {
     if (currentMenuLevel != MENU_NONE)
@@ -42,6 +52,12 @@ void showDateTimeModal()
     dtHour = now.hour();
     dtMinute = now.minute();
     dtSecond = now.second();
+    s_initialDtYear = dtYear;
+    s_initialDtMonth = dtMonth;
+    s_initialDtDay = dtDay;
+    s_initialDtHour = dtHour;
+    s_initialDtMinute = dtMinute;
+    s_initialDtSecond = dtSecond;
 
     size_t tzCount = timezoneCount();
     if (tzCount > 31)
@@ -363,20 +379,49 @@ void showDateTimeModal()
             dtAutoDst = tzAutoDst ? 1 : 0;
         }
 
-        DateTime manualLocal(dtYear, dtMonth, dtDay,
-                             dtHour, dtMinute, dtSecond);
-        int effectiveOffset = timezoneOffsetForLocal(manualLocal);
-        DateTime manualUtc = localToUtc(manualLocal, effectiveOffset);
+        const bool timeFieldsChanged =
+            dtYear != s_initialDtYear ||
+            dtMonth != s_initialDtMonth ||
+            dtDay != s_initialDtDay ||
+            dtHour != s_initialDtHour ||
+            dtMinute != s_initialDtMinute ||
+            dtSecond != s_initialDtSecond;
 
-        if (!rtcReady)
-            rtcReady = rtc.begin();
-        if (rtcReady)
-            rtc.adjust(manualUtc);
+        if (timeFieldsChanged)
+        {
+            DateTime manualLocal(dtYear, dtMonth, dtDay,
+                                 dtHour, dtMinute, dtSecond);
+            int effectiveOffset = timezoneOffsetForLocal(manualLocal);
+            DateTime manualUtc = localToUtc(manualLocal, effectiveOffset);
+
+            if (!rtcReady)
+                rtcReady = rtc.begin();
+            if (rtcReady)
+                rtc.adjust(manualUtc);
+            else
+                Serial.println("[RTC] Module not available; system clock updated only");
+
+            setSystemTimeFromDateTime(manualUtc);
+            updateTimezoneOffsetWithUtc(manualUtc);
+        }
         else
-            Serial.println("[RTC] Module not available; system clock updated only");
-
-        setSystemTimeFromDateTime(manualUtc);
-        updateTimezoneOffsetWithUtc(manualUtc);
+        {
+            DateTime utcNow;
+            if (rtcReady)
+            {
+                utcNow = rtc.now();
+                updateTimezoneOffsetWithUtc(utcNow);
+            }
+            else
+            {
+                DateTime localNow;
+                if (getLocalDateTime(localNow))
+                {
+                    utcNow = localToUtc(localNow);
+                    updateTimezoneOffsetWithUtc(utcNow);
+                }
+            }
+        }
         getTimeFromRTC();
 
         bool formatChanged = (fmt24 != dtFmt24);

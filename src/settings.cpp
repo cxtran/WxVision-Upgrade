@@ -53,6 +53,7 @@ float deviceElevationM = wxv::defaults::kDefaults.deviceElevationM;
 bool deviceElevationAuto = true;
 NoaaFetchSource noaaFetchSource = wxv::defaults::kDefaults.noaaFetchSource;
 bool debugMemoryLogs = false;
+static bool s_applyingTimezoneFromDeviceLocation = false;
 
 bool setupComplete = false;
 bool initialSetupRequired = false;
@@ -782,6 +783,140 @@ bool lookupTimezoneIdFromCoordinates(float lat,
     return true;
 }
 
+float greatCircleDistanceKm(float latA, float lonA, float latB, float lonB);
+
+bool getCurrentUtcForTimezoneMatch(DateTime &utcOut)
+{
+    const time_t nowEpoch = time(nullptr);
+    if (nowEpoch >= 1577836800)
+    {
+        utcOut = DateTime(static_cast<uint32_t>(nowEpoch));
+        return true;
+    }
+    return false;
+}
+
+int bestTimezoneIndexForLocation(float lat,
+                                 float lon,
+                                 const String &timezoneId,
+                                 int utcOffsetSeconds)
+{
+    const int exactIndex = timezoneIndexFromId(timezoneId.c_str());
+    if (exactIndex >= 0)
+        return exactIndex;
+
+    int bestIndex = -1;
+    float bestDistanceKm = INFINITY;
+
+    DateTime utcNow;
+    const bool haveUtcNow = getCurrentUtcForTimezoneMatch(utcNow);
+    const bool haveOffset = (utcOffsetSeconds % 60) == 0;
+    const int targetOffsetMinutes = utcOffsetSeconds / 60;
+
+    if (haveUtcNow && haveOffset)
+    {
+        for (size_t i = 0; i < timezoneCount(); ++i)
+        {
+            const TimezoneInfo &tz = timezoneInfoAt(i);
+            if (!isfinite(tz.latitude) || !isfinite(tz.longitude))
+                continue;
+            if (timezoneOffsetForUtcAtIndex(static_cast<int>(i), utcNow) != targetOffsetMinutes)
+                continue;
+
+            const float distanceKm = greatCircleDistanceKm(lat, lon, tz.latitude, tz.longitude);
+            if (distanceKm < bestDistanceKm)
+            {
+                bestDistanceKm = distanceKm;
+                bestIndex = static_cast<int>(i);
+            }
+        }
+        if (bestIndex >= 0)
+            return bestIndex;
+    }
+
+    if (haveOffset)
+    {
+        for (size_t i = 0; i < timezoneCount(); ++i)
+        {
+            const TimezoneInfo &tz = timezoneInfoAt(i);
+            if (!isfinite(tz.latitude) || !isfinite(tz.longitude))
+                continue;
+            if (tz.offsetMinutes != targetOffsetMinutes)
+                continue;
+
+            const float distanceKm = greatCircleDistanceKm(lat, lon, tz.latitude, tz.longitude);
+            if (distanceKm < bestDistanceKm)
+            {
+                bestDistanceKm = distanceKm;
+                bestIndex = static_cast<int>(i);
+            }
+        }
+        if (bestIndex >= 0)
+            return bestIndex;
+    }
+
+    bestIndex = -1;
+    bestDistanceKm = INFINITY;
+    for (size_t i = 0; i < timezoneCount(); ++i)
+    {
+        const TimezoneInfo &tz = timezoneInfoAt(i);
+        if (!isfinite(tz.latitude) || !isfinite(tz.longitude))
+            continue;
+
+        const float distanceKm = greatCircleDistanceKm(lat, lon, tz.latitude, tz.longitude);
+        if (distanceKm < bestDistanceKm)
+        {
+            bestDistanceKm = distanceKm;
+            bestIndex = static_cast<int>(i);
+        }
+    }
+
+    return bestIndex;
+}
+
+String firstLocationSegment(const String &value)
+{
+    String text = trimCopy(value);
+    const int comma = text.indexOf(',');
+    if (comma >= 0)
+        text = text.substring(0, comma);
+    text.trim();
+    return text;
+}
+
+int timezoneIndexForDeviceLocationLabel()
+{
+    String candidateCity = trimCopy(deviceLocationCity);
+    if (candidateCity.isEmpty())
+        candidateCity = trimCopy(deviceLocationPostalLabelLocality);
+    if (candidateCity.isEmpty())
+        candidateCity = trimCopy(deviceLocationParsedLocality);
+    if (candidateCity.isEmpty())
+        candidateCity = trimCopy(deviceLocationReverseLocality);
+    if (candidateCity.isEmpty())
+        candidateCity = firstLocationSegment(deviceLocationResolvedName);
+
+    candidateCity = normalizeLocationToken(candidateCity);
+    const String candidateCountry = normalizeCountryForGeocoding(deviceLocationCountry);
+    if (candidateCity.isEmpty())
+        return -1;
+
+    for (size_t i = 0; i < timezoneCount(); ++i)
+    {
+        const TimezoneInfo &tz = timezoneInfoAt(i);
+        const String tzCity = normalizeLocationToken(String(tz.city));
+        const String tzCountry = normalizeCountryForGeocoding(String(tz.country));
+        if (!candidateCity.equalsIgnoreCase(tzCity))
+            continue;
+        if (!candidateCountry.isEmpty() && !tzCountry.isEmpty() &&
+            !candidateCountry.equalsIgnoreCase(tzCountry))
+            continue;
+        return static_cast<int>(i);
+    }
+
+    return -1;
+}
+
 bool geocodePostalLocationZippopotam(String postal, String country, float &latOut, float &lonOut, String &resolvedOut)
 {
     postal = normalizePostalToken(postal);
@@ -1357,8 +1492,42 @@ bool refreshDeviceLocationZipDisplayName()
 
 bool applyTimezoneFromDeviceLocationCoordinates()
 {
-    if (!deviceLocationCoordinatesValid() || timezoneCount() == 0)
+    if (s_applyingTimezoneFromDeviceLocation || timezoneCount() == 0)
         return false;
+
+    s_applyingTimezoneFromDeviceLocation = true;
+
+    const int labelMatchIndex = timezoneIndexForDeviceLocationLabel();
+    if (labelMatchIndex >= 0)
+    {
+        selectTimezoneByIndex(labelMatchIndex);
+        setTimezoneAutoDst(timezoneSupportsDst(static_cast<size_t>(labelMatchIndex)));
+        saveDateTimeSettings();
+        s_applyingTimezoneFromDeviceLocation = false;
+        return true;
+    }
+
+    const bool canResolveFromDeviceLocation =
+        deviceLocationMode != DEVICE_LOCATION_MODE_LAT_LON &&
+        WiFi.status() == WL_CONNECTED;
+    const bool haveStoredDeviceLocationCoords = deviceLocationCoordinatesValid();
+
+    // Auto mode should use the resolved Device Location data already stored
+    // on the device. Only fall back to a fresh City/ZIP resolve when those
+    // coordinates are missing.
+    if (!haveStoredDeviceLocationCoords && canResolveFromDeviceLocation)
+    {
+        if (!resolveDeviceLocationCoordinates(false))
+        {
+            s_applyingTimezoneFromDeviceLocation = false;
+            return false;
+        }
+    }
+    else if (!deviceLocationCoordinatesValid())
+    {
+        s_applyingTimezoneFromDeviceLocation = false;
+        return false;
+    }
 
     const bool wifiReady = (WiFi.status() == WL_CONNECTED);
     String timezoneId;
@@ -1366,39 +1535,31 @@ bool applyTimezoneFromDeviceLocationCoordinates()
     if (wifiReady && lookupTimezoneIdFromCoordinates(noaaLatitude, noaaLongitude, timezoneId, utcOffsetSeconds))
     {
         deviceLocationResolvedTimezoneId = timezoneId;
-        const int exactIndex = timezoneIndexFromId(timezoneId.c_str());
-        if (exactIndex >= 0)
+        const int matchedIndex = bestTimezoneIndexForLocation(noaaLatitude,
+                                                              noaaLongitude,
+                                                              timezoneId,
+                                                              utcOffsetSeconds);
+        if (matchedIndex >= 0)
         {
-            selectTimezoneByIndex(exactIndex);
+            selectTimezoneByIndex(matchedIndex);
+            setTimezoneAutoDst(timezoneSupportsDst(static_cast<size_t>(matchedIndex)));
             saveDateTimeSettings();
+            s_applyingTimezoneFromDeviceLocation = false;
             return true;
         }
     }
 
-    int bestIndex = -1;
-    float bestDistanceKm = INFINITY;
-    for (size_t i = 0; i < timezoneCount(); ++i)
+    const int bestIndex = bestTimezoneIndexForLocation(noaaLatitude, noaaLongitude, "", 0);
+    if (bestIndex < 0)
     {
-        const TimezoneInfo &tz = timezoneInfoAt(i);
-        if (!isfinite(tz.latitude) || !isfinite(tz.longitude))
-            continue;
-
-        const float distanceKm = greatCircleDistanceKm(noaaLatitude,
-                                                       noaaLongitude,
-                                                       tz.latitude,
-                                                       tz.longitude);
-        if (distanceKm < bestDistanceKm)
-        {
-            bestDistanceKm = distanceKm;
-            bestIndex = static_cast<int>(i);
-        }
+        s_applyingTimezoneFromDeviceLocation = false;
+        return false;
     }
 
-    if (bestIndex < 0)
-        return false;
-
     selectTimezoneByIndex(bestIndex);
+    setTimezoneAutoDst(timezoneSupportsDst(static_cast<size_t>(bestIndex)));
     saveDateTimeSettings();
+    s_applyingTimezoneFromDeviceLocation = false;
     return true;
 }
 
@@ -1444,28 +1605,18 @@ bool resolveWorldTimeLocation(DeviceLocationMode mode,
     int utcOffsetSeconds = 0;
     if (lookupTimezoneIdFromCoordinates(latOut, lonOut, timezoneId, utcOffsetSeconds))
     {
-        const int exactIndex = timezoneIndexFromId(timezoneId.c_str());
-        if (exactIndex >= 0)
+        const int matchedIndex = bestTimezoneIndexForLocation(latOut,
+                                                              lonOut,
+                                                              timezoneId,
+                                                              utcOffsetSeconds);
+        if (matchedIndex >= 0)
         {
-            tzIndexOut = exactIndex;
+            tzIndexOut = matchedIndex;
             return true;
         }
     }
 
-    float bestDistanceKm = INFINITY;
-    for (size_t i = 0; i < timezoneCount(); ++i)
-    {
-        const TimezoneInfo &tz = timezoneInfoAt(i);
-        if (!isfinite(tz.latitude) || !isfinite(tz.longitude))
-            continue;
-
-        const float distanceKm = greatCircleDistanceKm(latOut, lonOut, tz.latitude, tz.longitude);
-        if (distanceKm < bestDistanceKm)
-        {
-            bestDistanceKm = distanceKm;
-            tzIndexOut = static_cast<int>(i);
-        }
-    }
+    tzIndexOut = bestTimezoneIndexForLocation(latOut, lonOut, "", 0);
 
     return tzIndexOut >= 0;
 }

@@ -20,6 +20,9 @@ const IRCodes::WxKey kLearnOrder[] = {
     IRCodes::WxKey::Down,
     IRCodes::WxKey::Left,
     IRCodes::WxKey::Right,
+    IRCodes::WxKey::Previous,
+    IRCodes::WxKey::Next,
+    IRCodes::WxKey::PlayStop,
     IRCodes::WxKey::VolumeUp,
     IRCodes::WxKey::VolumeDown,
     IRCodes::WxKey::Ok,
@@ -89,6 +92,9 @@ const char *stepLabel(IRCodes::WxKey key) {
   case IRCodes::WxKey::Down: return "DOWN";
   case IRCodes::WxKey::Left: return "LEFT";
   case IRCodes::WxKey::Right: return "RIGHT";
+  case IRCodes::WxKey::Previous: return "PREV";
+  case IRCodes::WxKey::Next: return "NEXT";
+  case IRCodes::WxKey::PlayStop: return "PLAY";
   case IRCodes::WxKey::VolumeUp: return "VOL+";
   case IRCodes::WxKey::VolumeDown: return "VOL-";
   case IRCodes::WxKey::Ok: return "OK";

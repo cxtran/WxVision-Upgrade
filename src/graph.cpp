@@ -1404,6 +1404,7 @@ void drawCo2HistoryScreen()
         s_co2Scroll.setScrollSpeed(scrollSpeed); // match global marquee speed
         s_co2Scroll.setStartPauseMs(2000);
         s_co2Scroll.setContinuousWrap(false);
+        s_co2Scroll.setEnterFromRight(true);
         uint16_t textColors[] = {statsColor};
         uint16_t bgColors[] = {0};
         s_co2Scroll.setLineColors(textColors, bgColors, 1);

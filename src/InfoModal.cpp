@@ -617,16 +617,17 @@ void InfoModal::draw()
                 {
                     lastScrollTime = now;
                     scrollOffset += 1;
-                    if (textW > SCREEN_WIDTH)
+                    const int restartOffset = -availableWidth;
+                    if (textW > availableWidth)
                     {
-                        if (scrollOffset > (textW - SCREEN_WIDTH))
+                        if (scrollOffset > (textW - availableWidth))
                             firstScroll = false;
                         if (!firstScroll && scrollOffset > textW)
-                            scrollOffset = -SCREEN_WIDTH;
+                            scrollOffset = restartOffset;
                     }
                     else if (scrollOffset > availableWidth)
                     {
-                        scrollOffset = 0;
+                        scrollOffset = restartOffset;
                         firstScroll = true;
                     }
                 }
@@ -1661,7 +1662,7 @@ void InfoModal::handleIR(uint32_t code)
                         saveCalibrationSettings();
                         if (lines[selIndex] == "NOAA Alerts")
                             notifyNoaaSettingsChanged();
-                        requestNoaaSettingsModalRefresh();
+                        requestNoaaSettingsModalRefresh((lines[selIndex] == "CO2 Alert") ? "Temp Alert" : nullptr);
                         if (!customUiTonePlayed)
                             beep(code == IR_LEFT ? 900 : 1800);
                         return;

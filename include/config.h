@@ -11,11 +11,11 @@
 // Air Sensor Selection
 //==========================
 #ifndef USE_SCD40_SENSOR
-#define USE_SCD40_SENSOR 1
+#define USE_SCD40_SENSOR 0
 #endif
 
 #ifndef USE_ENS160_SENSOR
-#define USE_ENS160_SENSOR 0
+#define USE_ENS160_SENSOR 1
 #endif
 
 #ifndef USE_AHT20_SENSOR

@@ -22,7 +22,7 @@ namespace
 
 ScrollLine::ScrollLine(int screenWidth, unsigned int scrollSpeedMs)
     : _screenWidth(screenWidth), _scrollSpeedMs(scrollSpeedMs),
-      _startPauseMs(0), _scrollStepPx(1), _continuousWrap(true),
+      _startPauseMs(0), _scrollStepPx(1), _continuousWrap(true), _enterFromRight(false),
       _lineCount(0), _selIndex(0), _isTitleMode(false),
       _titleTextWidth(0), _titleScrollOffset(0), _titleLastScrollTime(0),
       _titleTextColor(0xFFFF), _titleBgColor(0x0000), _cycleCompleted(false), _enteredFromRight(false)
@@ -70,6 +70,10 @@ void ScrollLine::setStartPauseMs(unsigned int ms) {
 
 void ScrollLine::setContinuousWrap(bool enabled) {
     _continuousWrap = enabled;
+}
+
+void ScrollLine::setEnterFromRight(bool enabled) {
+    _enterFromRight = enabled;
 }
 
 void ScrollLine::reset() {
@@ -129,12 +133,13 @@ void ScrollLine::update() {
                     }
                     int prevOffset = scrollOffset;
                     scrollOffset += _scrollStepPx * static_cast<int>(steps);
-                    int entryThreshold = lineW + 1 - _screenWidth;
+                    int entryThreshold = _enterFromRight ? _screenWidth : (lineW + 1 - _screenWidth);
                     if (entryThreshold < 0) entryThreshold = 0;
                     if (prevOffset < entryThreshold && scrollOffset >= entryThreshold) {
                         _enteredFromRight = true;
                     }
-                    if (scrollOffset > lineW) {
+                    const int wrapThreshold = _enterFromRight ? (lineW + _screenWidth) : lineW;
+                    if (scrollOffset > wrapThreshold) {
                         scrollOffset = 0;  // loop continuous marquee
                         _cycleCompleted = true;
                     }
@@ -196,7 +201,8 @@ void ScrollLine::draw(int x, int y, uint16_t defaultColor) {
             String line = _lines[i];
             int lineW = getTextWidth(line.c_str());
             int scrollOffset = _scrollOffsets[i];
-            int cursorX = x - scrollOffset;  // note adjusted for marquee
+            int cursorX = _enterFromRight ? (x + _screenWidth - scrollOffset)
+                                          : (x - scrollOffset);
 
             // Draw background behind text line
             dma_display->fillRect(x, drawY, _screenWidth, lineHeight, _bgColors[i]);

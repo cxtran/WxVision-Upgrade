@@ -10,6 +10,7 @@ public:
     void setScrollStepPx(int px);
     void setStartPauseMs(unsigned int ms);
     void setContinuousWrap(bool enabled);
+    void setEnterFromRight(bool enabled);
 
     void setTitleText(const String& text);
     void setTitleMode(bool enable);
@@ -38,6 +39,7 @@ private:
     unsigned int _startPauseMs;
     int _scrollStepPx;
     bool _continuousWrap;
+    bool _enterFromRight;
 
     static const int MAX_LINES = 16;
     String _lines[MAX_LINES];

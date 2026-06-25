@@ -16,6 +16,7 @@ namespace
 {
 bool s_preserveNoaaEnabledTemp = false;
 bool s_preserveIndoorAlertTemps = false;
+char s_noaaPreferredLine[24] = "";
 
 void closeLocationModalToPreviousMenu()
 {
@@ -74,10 +75,19 @@ static void requestDeviceLocationModalRefresh()
     pendingModalTime = millis() + 10;
 }
 
-void requestNoaaSettingsModalRefresh()
+void requestNoaaSettingsModalRefresh(const char *preferredLine)
 {
     s_preserveNoaaEnabledTemp = true;
     s_preserveIndoorAlertTemps = true;
+    if (preferredLine && preferredLine[0] != '\0')
+    {
+        strncpy(s_noaaPreferredLine, preferredLine, sizeof(s_noaaPreferredLine));
+        s_noaaPreferredLine[sizeof(s_noaaPreferredLine) - 1] = '\0';
+    }
+    else
+    {
+        s_noaaPreferredLine[0] = '\0';
+    }
     noaaModal.hide();
     pendingModalFn = showNoaaSettingsModal;
     pendingModalTime = millis() + 10;
@@ -85,7 +95,9 @@ void requestNoaaSettingsModalRefresh()
 
 void showNoaaSettingsModal()
 {
-    if (currentMenuLevel != MENU_NONE)
+    const bool rebuildingNoaa = (currentMenuLevel == MENU_NOAA) &&
+                                (s_preserveNoaaEnabledTemp || s_preserveIndoorAlertTemps);
+    if (currentMenuLevel != MENU_NONE && !rebuildingNoaa)
     {
         pushMenu(currentMenuLevel);
     }
@@ -282,6 +294,20 @@ void showNoaaSettingsModal()
     });
 
     noaaModal.show();
+
+    if (s_noaaPreferredLine[0] != '\0')
+    {
+        for (int i = 0; i < lineCount; ++i)
+        {
+            if (labels[i] == s_noaaPreferredLine)
+            {
+                noaaModal.setSelIndex(i);
+                noaaModal.redraw();
+                break;
+            }
+        }
+        s_noaaPreferredLine[0] = '\0';
+    }
 }
 
 void showDeviceLocationModal()

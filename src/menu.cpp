@@ -243,12 +243,22 @@ bool handleGlobalIRKey(IRCodes::WxKey key)
         requestScrollRebuild();
         return true;
     }
+    if (key == IRCodes::WxKey::Previous ||
+        key == IRCodes::WxKey::Next ||
+        key == IRCodes::WxKey::PlayStop)
+    {
+        return handleGlobalSdMp3TransportKey(key);
+    }
     if (key == IRCodes::WxKey::VolumeUp)
     {
+        if (handleGlobalSdMp3VolumeKey(key))
+            return true;
         return adjustNotificationVolume(+5, "volume_up");
     }
     if (key == IRCodes::WxKey::VolumeDown)
     {
+        if (handleGlobalSdMp3VolumeKey(key))
+            return true;
         return adjustNotificationVolume(-5, "volume_down");
     }
     return false;

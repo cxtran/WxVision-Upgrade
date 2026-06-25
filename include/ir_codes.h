@@ -12,6 +12,9 @@ enum class WxKey : uint8_t {
   Down,
   Left,
   Right,
+  Previous,
+  Next,
+  PlayStop,
   VolumeUp,
   VolumeDown,
   Ok,
@@ -36,6 +39,9 @@ struct RemoteProfile {
   IrCode down;
   IrCode left;
   IrCode right;
+  IrCode previous;
+  IrCode next;
+  IrCode playStop;
   IrCode volumeUp;
   IrCode volumeDown;
   IrCode ok;
@@ -61,6 +67,9 @@ constexpr IrCode kDefaultUp{NEC, 0xFFFF30CFULL, 32};
 constexpr IrCode kDefaultDown{NEC, 0xFFFF906FULL, 32};
 constexpr IrCode kDefaultLeft{NEC, 0xFFFF50AFULL, 32};
 constexpr IrCode kDefaultRight{NEC, 0xFFFFE01FULL, 32};
+constexpr IrCode kDefaultPrevious{UNKNOWN, 0, 0};
+constexpr IrCode kDefaultNext{UNKNOWN, 0, 0};
+constexpr IrCode kDefaultPlayStop{UNKNOWN, 0, 0};
 constexpr IrCode kDefaultVolumeUp{UNKNOWN, 0, 0};
 constexpr IrCode kDefaultVolumeDown{UNKNOWN, 0, 0};
 constexpr IrCode kDefaultOk{NEC, 0xFFFF48B7ULL, 32};
@@ -77,6 +86,9 @@ constexpr RemoteProfile kRemote_Default{
     kDefaultDown,
     kDefaultLeft,
     kDefaultRight,
+    kDefaultPrevious,
+    kDefaultNext,
+    kDefaultPlayStop,
     kDefaultVolumeUp,
     kDefaultVolumeDown,
     kDefaultOk,
@@ -94,13 +106,16 @@ constexpr RemoteProfile kRemote_SamsungTV{
     {SAMSUNG, 0xE0E08679ULL, 32}, // Down
     {SAMSUNG, 0xE0E0A659ULL, 32}, // Left
     {SAMSUNG, 0xE0E046B9ULL, 32}, // Right
-    {UNKNOWN, 0, 0},              // Volume Up
-    {UNKNOWN, 0, 0},              // Volume Down
+    {SAMSUNG, 0xE0E0A25DULL, 32}, // Previous Track
+    {SAMSUNG, 0xE0E012EDULL, 32}, // Next Track
+    {SAMSUNG, 0xE0E0E21DULL, 32}, // Play
+    {SAMSUNG, 0xE0E0E01FULL, 32}, // Volume Up
+    {SAMSUNG, 0xE0E0D02FULL, 32}, // Volume Down
     {SAMSUNG, 0xE0E016E9ULL, 32}, // OK
     {SAMSUNG, 0xE0E01AE5ULL, 32}, // Cancel (Return)
     {SAMSUNG, 0xE0E01AE5ULL, 32}, // Menu alias -> Return
     {SAMSUNG, 0xE0E040BFULL, 32}, // Screen (Power)
-    {SAMSUNG, 0xE0E0D02FULL, 32}, // Theme (Tools/Menu)
+    {SAMSUNG, 0xE0E0D22DULL, 32}, // Theme (Tools)
     {SAMSUNG, 0xE0E08877ULL, 32}, // C0
     {SAMSUNG, 0xE0E020DFULL, 32}, // C1
 };
@@ -170,13 +185,16 @@ inline RemoteProfile &learnedProfileRef() {
       emptyCode(),
       emptyCode(),
       emptyCode(),
+      emptyCode(),
+      emptyCode(),
+      emptyCode(),
   };
   profile.name = learnedProfileName();
   return profile;
 }
 
 inline bool *learnedValidRef() {
-  static bool valid[12] = {false, false, false, false, false, false, false, false, false, false, false, false};
+  static bool valid[15] = {false, false, false, false, false, false, false, false, false, false, false, false, false, false, false};
   return valid;
 }
 
@@ -194,23 +212,29 @@ inline int learnedSlotForKey(WxKey key) {
     return 2;
   case WxKey::Right:
     return 3;
-  case WxKey::VolumeUp:
+  case WxKey::Previous:
     return 4;
-  case WxKey::VolumeDown:
+  case WxKey::Next:
     return 5;
-  case WxKey::Ok:
+  case WxKey::PlayStop:
     return 6;
+  case WxKey::VolumeUp:
+    return 7;
+  case WxKey::VolumeDown:
+    return 8;
+  case WxKey::Ok:
+    return 9;
   case WxKey::Cancel:
   case WxKey::Menu:
-    return 7;
-  case WxKey::Screen:
-    return 8;
-  case WxKey::Theme:
-    return 9;
-  case WxKey::C0:
     return 10;
-  case WxKey::C1:
+  case WxKey::Screen:
     return 11;
+  case WxKey::Theme:
+    return 12;
+  case WxKey::C0:
+    return 13;
+  case WxKey::C1:
+    return 14;
   default:
     return -1;
   }
@@ -226,6 +250,12 @@ inline const char *learnedKeyStoragePrefix(WxKey key) {
     return "lt";
   case WxKey::Right:
     return "rt";
+  case WxKey::Previous:
+    return "pr";
+  case WxKey::Next:
+    return "nx";
+  case WxKey::PlayStop:
+    return "ps";
   case WxKey::VolumeUp:
     return "vu";
   case WxKey::VolumeDown:
@@ -259,6 +289,12 @@ inline IrCode *learnedCodeRefByKey(WxKey key) {
     return &p.left;
   case WxKey::Right:
     return &p.right;
+  case WxKey::Previous:
+    return &p.previous;
+  case WxKey::Next:
+    return &p.next;
+  case WxKey::PlayStop:
+    return &p.playStop;
   case WxKey::VolumeUp:
     return &p.volumeUp;
   case WxKey::VolumeDown:
@@ -291,7 +327,7 @@ inline bool isLearnedProfileValid() {
     loadLearnedProfile();
   }
   bool *valid = learnedValidRef();
-  return valid[0] && valid[1] && valid[2] && valid[3] && valid[6] && valid[7];
+  return valid[0] && valid[1] && valid[2] && valid[3] && valid[9] && valid[10];
 }
 
 inline bool setActiveProfile(size_t idx) {
@@ -324,6 +360,12 @@ inline const char *keyName(WxKey key) {
     return "Left";
   case WxKey::Right:
     return "Right";
+  case WxKey::Previous:
+    return "Previous";
+  case WxKey::Next:
+    return "Next";
+  case WxKey::PlayStop:
+    return "PlayStop";
   case WxKey::VolumeUp:
     return "VolumeUp";
   case WxKey::VolumeDown:
@@ -377,6 +419,18 @@ inline bool matchProfile(const RemoteProfile &profile,
     outKey = WxKey::Right;
     return true;
   }
+  if (sameCode(profile.previous, p, v, b)) {
+    outKey = WxKey::Previous;
+    return true;
+  }
+  if (sameCode(profile.next, p, v, b)) {
+    outKey = WxKey::Next;
+    return true;
+  }
+  if (sameCode(profile.playStop, p, v, b)) {
+    outKey = WxKey::PlayStop;
+    return true;
+  }
   if (sameCode(profile.volumeUp, p, v, b)) {
     outKey = WxKey::VolumeUp;
     return true;
@@ -426,6 +480,9 @@ inline bool loadLearnedProfile() {
   learned.down = emptyCode();
   learned.left = emptyCode();
   learned.right = emptyCode();
+  learned.previous = emptyCode();
+  learned.next = emptyCode();
+  learned.playStop = emptyCode();
   learned.volumeUp = emptyCode();
   learned.volumeDown = emptyCode();
   learned.ok = emptyCode();
@@ -436,7 +493,7 @@ inline bool loadLearnedProfile() {
   learned.c0 = emptyCode();
   learned.c1 = emptyCode();
 
-  for (int i = 0; i < 12; ++i)
+  for (int i = 0; i < 15; ++i)
     valid[i] = false;
 
   if (!prefs.begin("wx_ir", true)) {
@@ -453,7 +510,8 @@ inline bool loadLearnedProfile() {
   }
 
   const WxKey keys[] = {
-      WxKey::Up, WxKey::Down, WxKey::Left, WxKey::Right, WxKey::VolumeUp,
+      WxKey::Up, WxKey::Down, WxKey::Left, WxKey::Right, WxKey::Previous,
+      WxKey::Next, WxKey::PlayStop, WxKey::VolumeUp,
       WxKey::VolumeDown, WxKey::Ok, WxKey::Cancel, WxKey::Screen,
       WxKey::Theme, WxKey::C0, WxKey::C1};
 
@@ -667,6 +725,12 @@ inline uint32_t legacyCodeForKey(WxKey key) {
     return static_cast<uint32_t>(kDefaultLeft.value);
   case WxKey::Right:
     return static_cast<uint32_t>(kDefaultRight.value);
+  case WxKey::Previous:
+    return static_cast<uint32_t>(kDefaultPrevious.value);
+  case WxKey::Next:
+    return static_cast<uint32_t>(kDefaultNext.value);
+  case WxKey::PlayStop:
+    return static_cast<uint32_t>(kDefaultPlayStop.value);
   case WxKey::VolumeUp:
     return static_cast<uint32_t>(kDefaultVolumeUp.value);
   case WxKey::VolumeDown:
@@ -698,6 +762,15 @@ inline WxKey mapLegacyCodeToKey(uint32_t legacy) {
     return WxKey::Left;
   if (legacy == static_cast<uint32_t>(kDefaultRight.value))
     return WxKey::Right;
+  if (kDefaultPrevious.bits != 0 &&
+      legacy == static_cast<uint32_t>(kDefaultPrevious.value))
+    return WxKey::Previous;
+  if (kDefaultNext.bits != 0 &&
+      legacy == static_cast<uint32_t>(kDefaultNext.value))
+    return WxKey::Next;
+  if (kDefaultPlayStop.bits != 0 &&
+      legacy == static_cast<uint32_t>(kDefaultPlayStop.value))
+    return WxKey::PlayStop;
   if (kDefaultVolumeUp.bits != 0 &&
       legacy == static_cast<uint32_t>(kDefaultVolumeUp.value))
     return WxKey::VolumeUp;
