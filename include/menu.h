@@ -30,6 +30,8 @@ bool isSdMp3ScreenVisible();
 bool isSdMp3ControlCaptured();
 bool handleGlobalSdMp3TransportKey(IRCodes::WxKey key);
 bool handleGlobalSdMp3VolumeKey(IRCodes::WxKey key);
+bool isGlobalSdMp3VolumeOverlayVisible();
+void drawGlobalSdMp3VolumeOverlay();
 bool shouldHandleSdMp3Key(IRCodes::WxKey key);
 void prepareSdMp3NavigationEntry();
 void tickSdMp3Playback();

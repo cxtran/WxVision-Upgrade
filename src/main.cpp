@@ -1724,6 +1724,7 @@ void loop()
     }
 
 // Screens not use InfoScreen class   
+    static bool s_prevMp3VolumeOverlayVisible = false;
     if (currentScreen == SCREEN_CLOCK)
     {
         static int lastClockMinute = -1;
@@ -1914,6 +1915,22 @@ void loop()
         }
         delay(5); // align tick cadence with other scrolling screens
     }
+
+    const bool showMp3VolumeOverlay =
+        !anyModalOrInfoScreenActive &&
+        currentScreen != SCREEN_MP3_PLAYER &&
+        currentScreen != SCREEN_MP3_BROWSER &&
+        isGlobalSdMp3VolumeOverlayVisible();
+    if (showMp3VolumeOverlay)
+    {
+        drawGlobalSdMp3VolumeOverlay();
+        noteFrameDraw(now);
+    }
+    else if (s_prevMp3VolumeOverlayVisible)
+    {
+        needsClear = true;
+    }
+    s_prevMp3VolumeOverlayVisible = showMp3VolumeOverlay;
 
     if (currentScreen == SCREEN_NOAA_ALERT)
     {

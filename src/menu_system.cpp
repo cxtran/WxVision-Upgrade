@@ -2038,18 +2038,23 @@ void drawSdMp3BrowserLoadingScreen(bool force)
                                   ? String("mSD")
                                   : mp3DisplayName(g_sdMp3BrowserLoadingPath);
     const uint8_t dotCount = static_cast<uint8_t>((now / 350UL) % 4UL);
-    String loadingTitle("Loading");
+    String loadingTitle("Scanning");
     for (uint8_t i = 0; i < dotCount; ++i)
     {
         loadingTitle += '.';
     }
     const String itemCountText = String(static_cast<int>(g_sdMp3BrowserLoadingItems));
     const uint32_t elapsedMs = now - g_sdMp3BrowserLoadStartMs;
-    const int timerWidth = measureMp3SceneTime(elapsedMs);
-    const int timerX = (PANEL_RES_X - timerWidth) / 2;
+    const int timerX = 2;
     const int countWidth = measureCompactSeg7Text(itemCountText, wxv::seg7::Metrics{3, 5, 1, 1});
     const int badgeW = countWidth + 6;
     const int badgeX = PANEL_RES_X - badgeW - 1;
+    const int folderRowY = 8;
+    const int sweepY = 16;
+    const int sweepH = 3;
+    const int sweepInnerX = 2;
+    const int sweepInnerW = PANEL_RES_X - 4;
+    const int bottomRowY = 24;
 
     dma_display->fillScreen(ui_theme::mp3Background());
     dma_display->setTextWrap(false);
@@ -2059,16 +2064,30 @@ void drawSdMp3BrowserLoadingScreen(bool force)
     dma_display->setCursor(1, 0);
     dma_display->print(loadingTitle);
 
-    dma_display->fillRect(0, 8, PANEL_RES_X, 8, ui_theme::mp3Background());
-    renderCompactBrowserClip(folderName, 1, 8, PANEL_RES_X - 2,
-                             ui_theme::mp3BrowserText(), ui_theme::mp3Background(),
+    dma_display->fillRect(0, folderRowY, PANEL_RES_X, 8, ui_theme::mp3ProgressBg());
+    dma_display->drawFastHLine(1, folderRowY + 7, PANEL_RES_X - 2, ui_theme::mp3VizFrame());
+    renderCompactBrowserClip(folderName, 2, folderRowY, PANEL_RES_X - 4,
+                             ui_theme::mp3BrowserText(), ui_theme::mp3ProgressBg(),
                              g_sdMp3LoadingScroll, g_sdMp3LastLoadingScrollMs, 140UL);
 
-    dma_display->fillRect(0, 16, PANEL_RES_X, 12, ui_theme::mp3Background());
-    drawMp3SceneTime(timerX, 20, elapsedMs, accent, false);
-    dma_display->fillRect(badgeX, 16, badgeW, 7, ui_theme::mp3ProgressBg());
-    dma_display->drawRect(badgeX, 16, badgeW, 7, ui_theme::mp3VizFrame());
-    drawCompactSeg7Text(PANEL_RES_X - 4, 17, itemCountText, ui_theme::mp3TimeText(), true);
+    dma_display->fillRect(0, sweepY, PANEL_RES_X, 8, ui_theme::mp3Background());
+    dma_display->fillRect(sweepInnerX, sweepY + 2, sweepInnerW, sweepH, ui_theme::mp3VizBg());
+    const int sweepW = min(16, max(10, sweepInnerW / 4));
+    const int sweepRange = sweepInnerW + sweepW;
+    const int sweepOffset = static_cast<int>((now / 60UL) % static_cast<unsigned long>(max(1, sweepRange))) - sweepW;
+    const int drawX = max(sweepInnerX, sweepInnerX + sweepOffset);
+    const int clipRight = min(sweepInnerX + sweepInnerW, sweepInnerX + sweepOffset + sweepW);
+    if (clipRight > drawX)
+    {
+        dma_display->fillRect(drawX, sweepY + 2, clipRight - drawX, sweepH, accent);
+    }
+    dma_display->drawRect(sweepInnerX - 1, sweepY + 1, sweepInnerW + 2, sweepH + 2, ui_theme::mp3VizFrame());
+
+    dma_display->fillRect(0, bottomRowY, PANEL_RES_X, 8, ui_theme::mp3Background());
+    drawMp3SceneTime(timerX, bottomRowY + 1, elapsedMs, accent, false);
+    dma_display->fillRect(badgeX, bottomRowY, badgeW, 7, ui_theme::mp3ProgressBg());
+    dma_display->drawRect(badgeX, bottomRowY, badgeW, 7, ui_theme::mp3VizFrame());
+    drawCompactSeg7Text(PANEL_RES_X - 4, bottomRowY + 1, itemCountText, ui_theme::mp3TimeText(), true);
 }
 
 void beginSdMp3BrowserLoadingUi(const String &path)
@@ -2157,20 +2176,44 @@ void drawMp3Visualization(const wxv::audio::SdMp3PlaybackState &state, uint16_t 
 
 void drawMp3LoadingVisualization(int frameY, int frameH)
 {
+    static constexpr int kVizX = 2;
+    static constexpr int kBars = 10;
+    static constexpr int kGap = 1;
+    static constexpr int kBarW = 5;
     const uint16_t trackBg = ui_theme::mp3ProgressBg();
     const uint16_t trackBorder = ui_theme::mp3VizFrame();
-    const uint16_t dotColor = ui_theme::mp3VizPeak();
+    const uint16_t baseColor = ui_theme::mp3VizBg();
+    const uint16_t midColor = ui_theme::mp3VizBarMid();
+    const uint16_t highColor = ui_theme::mp3VizBarHigh();
+    const uint16_t peakColor = ui_theme::mp3VizPeak();
     dma_display->fillRect(1, frameY, PANEL_RES_X - 2, frameH, trackBg);
     dma_display->drawRect(1, frameY, PANEL_RES_X - 2, frameH, trackBorder);
 
-    const uint8_t phase = static_cast<uint8_t>((millis() / 180UL) % 3UL);
-    const int centerX = PANEL_RES_X / 2;
-    const int centerY = frameY + (frameH / 2);
-    const int dotXs[3] = {centerX - 6, centerX, centerX + 6};
-    for (int i = 0; i < 3; ++i)
+    const unsigned long now = millis();
+    const int innerY = frameY + 1;
+    const int innerH = max(4, frameH - 2);
+    const uint8_t pulse = static_cast<uint8_t>((now / 90UL) % 12UL);
+
+    for (int i = 0; i < kBars; ++i)
     {
-        const int radius = (static_cast<uint8_t>(i) == phase) ? 2 : 1;
-        dma_display->fillRect(dotXs[i], centerY - radius, radius + 1, radius + 1, dotColor);
+        const int x = kVizX + i * (kBarW + kGap);
+        dma_display->fillRect(x, innerY, kBarW, innerH, baseColor);
+
+        const uint8_t phase = static_cast<uint8_t>((pulse + static_cast<uint8_t>(i * 2)) % 12U);
+        const uint8_t mirrored = (phase <= 6U) ? phase : static_cast<uint8_t>(12U - phase);
+        const int height = 1 + ((mirrored * max(1, innerH - 1)) / 6);
+        const int fillTop = innerY + innerH - height;
+
+        for (int yy = fillTop; yy < innerY + innerH; ++yy)
+        {
+            const bool topBand = yy <= fillTop + 1;
+            dma_display->drawFastHLine(x, yy, kBarW, topBand ? highColor : midColor);
+        }
+
+        if (height >= 2)
+        {
+            dma_display->drawFastHLine(x, fillTop, kBarW, peakColor);
+        }
     }
 }
 
@@ -2950,15 +2993,52 @@ void drawSdMp3PlayerAppScreen()
     dma_display->fillRect(0, progressY, 1, 3, ui_theme::mp3Background());
     dma_display->fillRect(PANEL_RES_X - 1, progressY, 1, 3, ui_theme::mp3Background());
     dma_display->fillRect(1, progressY, PANEL_RES_X - 2, 2, ui_theme::mp3ProgressBg());
-    if (progressReady && progressWidth > 0)
+    if (g_sdMp3PlayerUiPhase == SdMp3PlayerUiPhase::Loading)
+    {
+        const unsigned long now = millis();
+        const int trackWidth = PANEL_RES_X - 2;
+        const int sweepW = min(14, max(8, trackWidth / 5));
+        const int sweepRange = trackWidth + sweepW;
+        const int sweepX = static_cast<int>((now / 55UL) % static_cast<unsigned long>(max(1, sweepRange))) - sweepW;
+        const int drawX = max(1, 1 + sweepX);
+        const int clipRight = min(PANEL_RES_X - 1, 1 + sweepX + sweepW);
+        if (clipRight > drawX)
+        {
+            dma_display->fillRect(drawX, progressY, clipRight - drawX, 2, accent);
+        }
+    }
+    else if (progressReady && progressWidth > 0)
     {
         dma_display->fillRect(1, progressY, max(0, progressWidth), 2, accent);
     }
-    drawMp3SceneTime(2, timeTop, elapsedMs, ui_theme::mp3TimeText(), false);
-    drawMp3SceneTime(PANEL_RES_X - 2, timeTop, totalMs, ui_theme::mp3TimeText(), true);
-    if (volumeVisible)
+    if (g_sdMp3PlayerUiPhase == SdMp3PlayerUiPhase::Loading)
     {
-        drawMp3VolumeText(PANEL_RES_X / 2, timeTop, g_sdMp3DisplayedVolumePercent, accent);
+        if (volumeVisible)
+        {
+            drawMp3VolumeText(PANEL_RES_X / 2, timeTop, g_sdMp3DisplayedVolumePercent, accent);
+        }
+        else
+        {
+            String loadingText("Loading");
+            const uint8_t dotCount = static_cast<uint8_t>((millis() / 300UL) % 4UL);
+            for (uint8_t i = 0; i < dotCount; ++i)
+            {
+                loadingText += '.';
+            }
+            const int textX = max(1, (PANEL_RES_X - getTextWidth(loadingText.c_str())) / 2);
+            dma_display->setTextColor(accent);
+            dma_display->setCursor(textX, timeTop - 1);
+            dma_display->print(loadingText);
+        }
+    }
+    else
+    {
+        drawMp3SceneTime(2, timeTop, elapsedMs, ui_theme::mp3TimeText(), false);
+        drawMp3SceneTime(PANEL_RES_X - 2, timeTop, totalMs, ui_theme::mp3TimeText(), true);
+        if (volumeVisible)
+        {
+            drawMp3VolumeText(PANEL_RES_X / 2, timeTop, g_sdMp3DisplayedVolumePercent, accent);
+        }
     }
 }
 
@@ -3809,6 +3889,30 @@ bool handleGlobalSdMp3VolumeKey(IRCodes::WxKey key)
     default:
         return false;
     }
+}
+
+bool isGlobalSdMp3VolumeOverlayVisible()
+{
+    return g_sdMp3DisplayedVolumePercent >= 0 &&
+           static_cast<int32_t>(millis() - g_sdMp3VolumeDisplayUntilMs) < 0;
+}
+
+void drawGlobalSdMp3VolumeOverlay()
+{
+    if (!isGlobalSdMp3VolumeOverlayVisible() || dma_display == nullptr)
+        return;
+
+    const uint16_t bg = ui_theme::mp3TitleBg();
+    const uint16_t frame = ui_theme::mp3TitleUnderline();
+    const uint16_t accent = mp3AccentColor();
+    const int boxW = 26;
+    const int boxH = 8;
+    const int boxX = (PANEL_RES_X - boxW) / 2;
+    const int boxY = PANEL_RES_Y - boxH;
+
+    dma_display->fillRect(boxX, boxY, boxW, boxH, bg);
+    dma_display->drawRect(boxX, boxY, boxW, boxH, frame);
+    drawMp3VolumeText(PANEL_RES_X / 2, boxY + 1, g_sdMp3DisplayedVolumePercent, accent);
 }
 
 void exitSdMp3Screen()
