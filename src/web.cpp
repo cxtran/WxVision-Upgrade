@@ -74,6 +74,7 @@ bool otaInProgress = false;
 #define speakerVolume app.speakerVolume
 #define notificationVolume app.notificationVolume
 #define mp3Volume app.mp3Volume
+#define alarmVolume app.alarmVolume
 #define alarmSoundMode app.alarmSoundMode
 #define alarmEnabled app.alarmEnabled
 #define alarmHour app.alarmHour
@@ -2695,6 +2696,7 @@ static void serializeAppSoundSettings(JsonObject obj)
   obj["speakerVolume"] = speakerVolume;
   obj["notificationVolume"] = notificationVolume;
   obj["mp3Volume"] = mp3Volume;
+  obj["alarmVolume"] = alarmVolume;
   obj["alarmSound"] = alarmSoundMode;
   obj["mp3Mode"] = mp3PlayMode;
 }
@@ -4080,6 +4082,18 @@ static bool applyAppSoundSettings(JsonObjectConst obj, JsonObject fieldErrors, A
       dirty.device = true;
     }
   }
+  if (!obj["alarmVolume"].isNull())
+  {
+    int value = obj["alarmVolume"].as<int>();
+    if (value < 0 || value > 100)
+      setFieldError(fieldErrors, "alarmVolume", "must be between 0 and 100");
+    else
+    {
+      alarmVolume = value;
+      dirty.device = true;
+      dirty.alarms = true;
+    }
+  }
   if (!obj["notificationVolume"].isNull())
   {
     int value = obj["notificationVolume"].as<int>();
@@ -4107,8 +4121,8 @@ static bool applyAppSoundSettings(JsonObjectConst obj, JsonObject fieldErrors, A
   if (!obj["mp3Mode"].isNull())
   {
     int value = obj["mp3Mode"].as<int>();
-    if (value < 0 || value > 2)
-      setFieldError(fieldErrors, "mp3Mode", "must be between 0 and 2");
+    if (value < 0 || value > 3)
+      setFieldError(fieldErrors, "mp3Mode", "must be between 0 and 3");
     else
     {
       mp3PlayMode = value;
@@ -6027,6 +6041,7 @@ void setupWebServer() {
       doc["speakerVolume"]    = speakerVolume;
       doc["notificationVolume"] = notificationVolume;
       doc["mp3Volume"]        = mp3Volume;
+      doc["alarmVolume"]      = alarmVolume;
       doc["mp3Mode"]          = mp3PlayMode;
       doc["alarmSound"]       = alarmSoundMode;
     // Live sensor snapshot
@@ -6261,6 +6276,11 @@ void setupWebServer() {
         if (!doc["mp3Volume"].isNull()) {
           mp3Volume = constrain(doc["mp3Volume"].as<int>(), 0, 100);
           dirtyDevice = true;
+        }
+        if (!doc["alarmVolume"].isNull()) {
+          alarmVolume = constrain(doc["alarmVolume"].as<int>(), 0, 100);
+          dirtyDevice = true;
+          dirtyAlarm = true;
         }
         if (!doc["notificationVolume"].isNull()) {
           notificationVolume = constrain(doc["notificationVolume"].as<int>(), 0, 100);

@@ -59,9 +59,9 @@
       <div class="row">
         <label for="dataSource">Data Source</label>
         <select id="dataSource">
-          <option value="0">OWM (OpenWeatherMap)</option>
+          <option value="3">Open-Meteo</option>
           <option value="1">WeatherFlow Tempest</option>
-          <option value="3">Open-Meteo (WF Screens)</option>
+          <option value="0">OWM (OpenWeatherMap)</option>
           <option value="2">None</option>
         </select>
       </div>
@@ -733,13 +733,36 @@
   <!-- Save All -->
   <section class="card" id="card-sound">
     <h2>Sound</h2>
-    <div class="row">
-      <label for="speakerVolume">Speaker Tone Volume</label>
-      <input id="speakerVolume" type="number" min="0" max="100" step="1" placeholder="100">
+    <div class="grid2">
+      <div class="row">
+        <label for="speakerVolume">Speaker Tone Volume</label>
+        <input id="speakerVolume" type="number" min="0" max="100" step="1" placeholder="100">
+      </div>
+      <div class="row">
+        <label for="notificationVolume">Notification Volume</label>
+        <input id="notificationVolume" type="number" min="0" max="100" step="1" placeholder="50">
+      </div>
+      <div class="row">
+        <label for="mp3Volume">Media Player Volume</label>
+        <input id="mp3Volume" type="number" min="0" max="100" step="1" placeholder="50">
+      </div>
+      <div class="row">
+        <label for="alarmVolume">Alarm Volume</label>
+        <input id="alarmVolume" type="number" min="0" max="100" step="1" placeholder="50">
+      </div>
+      <div class="row">
+        <label for="mp3Mode">MP3 Mode</label>
+        <select id="mp3Mode">
+          <option value="0">Continue</option>
+          <option value="1">Repeat 1</option>
+          <option value="2">All</option>
+          <option value="3">Shuffle</option>
+        </select>
+      </div>
     </div>
-    <div class="row">
-      <label for="mp3Volume">Voice / MP3 Volume</label>
-      <input id="mp3Volume" type="number" min="0" max="100" step="1" placeholder="50">
+    <div class="actions">
+      <button class="btn" id="btnSaveSound">Save Sound</button>
+      <span class="msg" id="saveSoundMsg"></span>
     </div>
   </section>
 

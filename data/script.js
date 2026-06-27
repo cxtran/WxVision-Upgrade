@@ -1830,6 +1830,8 @@ function loadAll(background){
     if (humHighAlertEl) humHighAlertEl.value = (typeof s.envAlertHumidityHighThreshold !== 'undefined' ? s.envAlertHumidityHighThreshold : 60);
     var speakerVolEl = document.getElementById('speakerVolume');
     if (speakerVolEl) speakerVolEl.value = (typeof s.speakerVolume !== 'undefined' ? s.speakerVolume : (typeof s.buzzerVolume !== 'undefined' ? s.buzzerVolume : 100));
+    var notificationVolEl = document.getElementById('notificationVolume');
+    if (notificationVolEl) notificationVolEl.value = (typeof s.notificationVolume !== 'undefined') ? s.notificationVolume : 50;
     // Alarms
     if (Array.isArray(s.alarms))
     {
@@ -1853,6 +1855,10 @@ function loadAll(background){
     if (alarmSoundEl) alarmSoundEl.value = (typeof s.alarmSound !== 'undefined') ? s.alarmSound : 0;
     var mp3VolumeEl = document.getElementById('mp3Volume');
     if (mp3VolumeEl) mp3VolumeEl.value = (typeof s.mp3Volume !== 'undefined') ? s.mp3Volume : 50;
+    var alarmVolumeEl = document.getElementById('alarmVolume');
+    if (alarmVolumeEl) alarmVolumeEl.value = (typeof s.alarmVolume !== 'undefined') ? s.alarmVolume : 50;
+    var mp3ModeEl = document.getElementById('mp3Mode');
+    if (mp3ModeEl) mp3ModeEl.value = (typeof s.mp3Mode !== 'undefined') ? s.mp3Mode : 0;
     // NOAA
     if (s.noaa) {
       var nEn = document.getElementById('noaaEnabled');
@@ -2165,7 +2171,10 @@ function readSettingsForm() {
       return v;
     })(),
     speakerVolume: +(byId('speakerVolume')?.value ?? 100),
+    notificationVolume: +(byId('notificationVolume')?.value ?? 50),
     mp3Volume: +(byId('mp3Volume')?.value ?? 50),
+    alarmVolume: +(byId('alarmVolume')?.value ?? 50),
+    mp3Mode: +(byId('mp3Mode')?.value ?? 0),
     alarmSound:  +(byId('alarmSoundMode')?.value ?? 0),
     alarms: [0,1,2].map(function(i){
       var idx = i + 1;
@@ -2331,8 +2340,22 @@ async function saveAlarmSettingsWeb(event){
   if (event && typeof event.preventDefault === 'function') {
     event.preventDefault();
   }
-  const payload = pickSettings(readSettingsForm(), ['alarms','alarmSound','speakerVolume','mp3Volume']);
+  const payload = pickSettings(readSettingsForm(), ['alarms','alarmSound']);
   await submitSettings(payload, 'saveAlarmsMsg');
+}
+
+async function saveSoundSettingsWeb(event){
+  if (event && typeof event.preventDefault === 'function') {
+    event.preventDefault();
+  }
+  const payload = pickSettings(readSettingsForm(), [
+    'speakerVolume',
+    'notificationVolume',
+    'mp3Volume',
+    'alarmVolume',
+    'mp3Mode'
+  ]);
+  await submitSettings(payload, 'saveSoundMsg');
 }
 
 async function saveNoaaSettingsWeb(event){
@@ -2963,6 +2986,8 @@ window.addEventListener('load', function(){
     if (btn) btn.addEventListener('click', saveWorldTimeSettingsWeb);
     btn = document.getElementById('btnClearWorldTime');
     if (btn) btn.addEventListener('click', clearWorldTimeSettingsWeb);
+    btn = document.getElementById('btnSaveSound');
+    if (btn) btn.addEventListener('click', saveSoundSettingsWeb);
     btn = document.getElementById('btnAddWorldCustom');
     if (btn) btn.addEventListener('click', addWorldCustomCityWeb);
     btn = document.getElementById('btnActionWifiSignal');
