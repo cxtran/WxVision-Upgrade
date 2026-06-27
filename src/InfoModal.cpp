@@ -1065,9 +1065,18 @@ void InfoModal::handleIR(uint32_t code)
         selIndex = -1; // CLEAR selection when X is selected
         if (code == IR_OK || code == IR_CANCEL)
         {
+            bool callbackHandledClose = false;
             if (callback)
+            {
                 callback(false, -1);
+                callbackHandledClose = !active;
+            }
             beep(900);
+
+            if (callbackHandledClose)
+            {
+                return;
+            }
 
             hide(); // Always hide THIS modal first!
 
@@ -1714,8 +1723,14 @@ void InfoModal::handleIR(uint32_t code)
         else if (btnCount == 0 && callback)
         {
             // Only call callback and hide if there are no buttons and field is not Text or Chooser
+            const bool wasActiveBeforeCallback = active;
             callback(true, selIndex);
-            if (!keepOpenOnSelect)
+            const bool callbackHandledTransition = wasActiveBeforeCallback && !active;
+            if (callbackHandledTransition)
+            {
+                callbackKeptOpen = true;
+            }
+            else if (!keepOpenOnSelect)
             {
                 hide();
                 drawMenu();
@@ -1743,7 +1758,15 @@ void InfoModal::handleIR(uint32_t code)
         }
         else if (callback)
         {
+            bool callbackHandledClose = false;
             callback(false, -1);
+            callbackHandledClose = !active;
+
+            if (callbackHandledClose)
+            {
+                beep(2200);
+                return;
+            }
 
             hide(); // Always hide THIS modal first!
 

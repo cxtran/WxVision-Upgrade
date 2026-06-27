@@ -85,6 +85,7 @@ bool themeRefreshPending = false;
 int speakerVolume = wxv::defaults::kDefaults.speakerVolume;
 int notificationVolume = wxv::defaults::kDefaults.notificationVolume;
 int mp3Volume = wxv::defaults::kDefaults.mp3Volume;
+int alarmVolume = wxv::defaults::kDefaults.alarmVolume;
 int mp3PlayMode = 0;
 int alarmSoundMode = wxv::defaults::kDefaults.alarmSoundMode; // 0=Tone,1=FurElise,2=SwanLake,3=TurkeyMarch,4=Moonlight
 int forecastLinesPerDay = wxv::defaults::kDefaults.forecastLinesPerDay;
@@ -1990,6 +1991,10 @@ void loadSettings() {
                                              : prefs.getInt("mp3Vol", wxv::defaults::kDefaults.notificationVolume);
     notificationVolume = constrain(storedNotificationVolume, 0, 100);
     mp3Volume = constrain(prefs.getInt("mp3Vol", wxv::defaults::kDefaults.mp3Volume), 0, 100);
+    alarmVolume = constrain(prefs.isKey("alarmVol")
+                                ? prefs.getInt("alarmVol", wxv::defaults::kDefaults.alarmVolume)
+                                : notificationVolume,
+                            0, 100);
     mp3PlayMode = constrain(prefs.getInt("mp3Mode", 0), 0, 3);
     alarmSoundMode = wxv::audio::clampChimeIndex(prefs.getInt("alarmSound", wxv::defaults::kDefaults.alarmSoundMode));
     forecastLinesPerDay = constrain(prefs.getInt("fcLines", wxv::defaults::kDefaults.forecastLinesPerDay), 2, 3);
@@ -2090,6 +2095,7 @@ void saveDeviceSettings() {
     }
     prefs.putInt("notifVol", constrain(notificationVolume, 0, 100));
     prefs.putInt("mp3Vol", constrain(mp3Volume, 0, 100));
+    prefs.putInt("alarmVol", constrain(alarmVolume, 0, 100));
     prefs.putInt("mp3Mode", constrain(mp3PlayMode, 0, 3));
     prefs.putInt("alarmSound", wxv::audio::clampChimeIndex(alarmSoundMode));
     prefs.end();

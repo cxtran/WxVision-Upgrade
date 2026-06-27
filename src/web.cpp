@@ -1040,7 +1040,17 @@ static IndoorDerivedState buildIndoorDerivedState()
       state.freshness = "poor";
   }
 
-  if (!airSensorReady)
+  if (!hasAnyInternalSensors())
+  {
+    state.sensorStatus = "absent";
+    state.sensorDetail = "no internal sensors detected";
+  }
+  else if (!hasIndoorCo2Sensor())
+  {
+    state.sensorStatus = "partial";
+    state.sensorDetail = "no internal CO2 sensor detected";
+  }
+  else if (!airSensorReady)
   {
     state.sensorStatus = "fault";
     if (airSensorLastError != 0)
@@ -1063,7 +1073,7 @@ static IndoorDerivedState buildIndoorDerivedState()
     state.sensorStatus = "fresh";
     state.sensorDetail = String(activeAirSensorShortName()) + " data fresh";
   }
-  if (!bmp280Ready)
+  if (bmp280Present && !bmp280Ready)
   {
     if (strcmp(state.sensorStatus, "fresh") == 0)
       state.sensorStatus = "fault";
@@ -1139,12 +1149,12 @@ static IndoorDerivedState buildIndoorDerivedState()
   }
   else if (strcmp(state.sensorStatus, "fault") == 0)
   {
-    if (!bmp280Ready && !airSensorReady)
+    if (bmp280Present && !bmp280Ready && hasIndoorCo2Sensor() && !airSensorReady)
     {
       state.summary = "Indoor sensors fault detected";
       state.action = String("Inspect ") + activeAirSensorShortName() + " and BMP280 wiring or power cycle the device";
     }
-    else if (!bmp280Ready)
+    else if (bmp280Present && !bmp280Ready)
     {
       state.summary = "Pressure sensor fault detected";
       state.action = "Inspect the BMP280 wiring or replace the sensor";

@@ -91,6 +91,7 @@ InfoModal mainMenuModal("Main Menu");
 InfoModal deviceModal("Device");
 InfoModal dataSourceModal("Data Source");
 InfoModal displayModal("Display");
+InfoModal soundModal("Sound");
 InfoModal weatherModal("OW Map");
 InfoModal tempestModal("WF Tempest");
 InfoModal calibrationModal("Calibration");
@@ -156,8 +157,15 @@ void pushMenu(MenuLevel newMenu)
 */
 void pushMenu(MenuLevel newMenu)
 {
+    if (newMenu == MENU_NONE)
+    {
+        return;
+    }
+    if (!menuStack.empty() && menuStack.back() == newMenu)
+    {
+        return;
+    }
     menuStack.push_back(newMenu);
-    Serial.printf("[PUSH] Pushed %d, stack size now %d\n", newMenu, menuStack.size());
 }
 
 void updateMenu() { drawMenu(); }
@@ -174,20 +182,22 @@ int dtHourlyAnnounce;
 int dtHourlySoundMode;
 int unitTempSel, unitPressSel, unitClockSel, unitWindSel, unitPrecipSel, unitDistanceSel;
 
-const char *mainMenu[] = {"Device", "WiFi", "Display", "OW Map", "WF Tempest", "Calibration", "System", "World Time", "Exit Menu"};
+const char *mainMenu[] = {"Device", "WiFi", "Display", "Sound", "OW Map", "WF Tempest", "Calibration", "System", "World Time", "Exit Menu"};
 const int mainCount = sizeof(mainMenu) / sizeof(mainMenu[0]);
 
 const char *deviceMenu[] = {"WiFi SSID", "WiFi Pass", "Day Format", "Data Source", "Manual Screen", "< Back"};
 const int deviceCount = sizeof(deviceMenu) / sizeof(deviceMenu[0]);
 const char *displayMenu[] = {"Theme", "Auto Brightness", "Brightness", "Scroll Spd", "Auto Rotate", "Rotate Interval", "Custom Msg", "< Back"};
 const int displayCount = sizeof(displayMenu) / sizeof(displayMenu[0]);
+const char *soundMenu[] = {"Speaker Tone Volume", "Notification Volume", "Media Player Volume", "Alarm Volume", "< Back"};
+const int soundCount = sizeof(soundMenu) / sizeof(soundMenu[0]);
 const char *weatherMenu[] = {"Country", "Custom Code", "OWM City", "OWM API Key", "< Back"};
 const int weatherCount = sizeof(weatherMenu) / sizeof(weatherMenu[0]);
 const char *tempestMenu[] = {"WF Token", "WF Station ID", "< Back"};
 const int tempestCount = sizeof(tempestMenu) / sizeof(tempestMenu[0]);
 const char *calibMenu[] = {"Temp Offset", "Hum Offset", "Light Gain", "< Back"};
 const int calibCount = sizeof(calibMenu) / sizeof(calibMenu[0]);
-const char *systemMenu[] = {"System Info", "Date & Time", "Units", "WiFi Signal Test", "Preview Screens", "Reset Settings", "Factory Reset (Erase Wi-Fi + Logs)", "Reboot"};
+const char *systemMenu[] = {"MP3 Mode", "Audio Announcements", "Date & Time", "Units", "Device Location", "System Info", "WiFi Signal Test", "SD Diagnostics", "Preview Screens", "Learn Remote", "Clear Learned Remote", "Reset Settings", "Factory Reset (Erase Wi-Fi + Logs)", "Reboot"};
 const int systemCount = sizeof(systemMenu) / sizeof(systemMenu[0]);
 
 namespace {
@@ -645,19 +655,18 @@ void showMainMenuModal()
     menuActive = true;
 
     String items[] = {
-        "Device", "WiFi", "Display", "World Time", "Alarm",
+        "Device", "WiFi", "Display", "Sound", "World Time", "Alarm",
         "MQTT", "Alerts", "OW Map", "WF Tempest", "Calibration", "System", "Exit Menu"};
     InfoFieldType types[] = {
         InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel,
-        InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel};
-    mainMenuModal.setLines(items, types, 12);
+        InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel, InfoLabel};
+    mainMenuModal.setLines(items, types, 13);
     mainMenuModal.setShowForwardArrow(true);
 
     mainMenuModal.setCallback([](bool accepted, int btnIdx)
                               {
     if (!accepted) {
-        // Only exit to home; don't call .hide() here (modal already hidden)
-        exitToHomeScreen();
+        // Root-menu close is handled by InfoModal's standard close path.
         return;
     }
     int selected = mainMenuModal.getSelIndex();
@@ -666,15 +675,16 @@ void showMainMenuModal()
             case 0: showDeviceSettingsModal(); return;
             case 1: showWiFiSettingsModal(); return;
             case 2: showDisplaySettingsModal(); return;
-            case 3: showWorldTimeModal(); return;
-            case 4: showAlarmSettingsModal(); return;
-            case 5: showMqttSettingsModal(); return;
-            case 6: showNoaaSettingsModal(); return;
-            case 7: showWeatherSettingsModal(); return;
-            case 8: showWfTempestModal(); return;
-            case 9: showCalibrationModal(); return;
-            case 10: showSystemModal(); return;
-            case 11: // Exit Menu
+            case 3: showSoundModal(); return;
+            case 4: showWorldTimeModal(); return;
+            case 5: showAlarmSettingsModal(); return;
+            case 6: showMqttSettingsModal(); return;
+            case 7: showNoaaSettingsModal(); return;
+            case 8: showWeatherSettingsModal(); return;
+            case 9: showWfTempestModal(); return;
+            case 10: showCalibrationModal(); return;
+            case 11: showSystemModal(); return;
+            case 12: // Exit Menu
                 mainMenuModal.hide(); // Explicitly hide for "Exit Menu" selection
                 exitToHomeScreen();
                 return;
@@ -910,6 +920,7 @@ void handleSelect()
     int count = (currentMenuLevel == MENU_MAIN)           ? mainCount
                : (currentMenuLevel == MENU_DEVICE)        ? deviceCount
                : (currentMenuLevel == MENU_DISPLAY)       ? displayCount
+               : (currentMenuLevel == MENU_SOUND)         ? soundCount
                : (currentMenuLevel == MENU_WEATHER)       ? weatherCount
                : (currentMenuLevel == MENU_TEMPEST)       ? tempestCount
                : (currentMenuLevel == MENU_CALIBRATION)   ? calibCount
@@ -944,6 +955,11 @@ void handleSelect()
     else if (currentMenuLevel == MENU_CALIBRATION)
     {
         showCalibrationModal();
+        return;
+    }
+    else if (currentMenuLevel == MENU_SOUND)
+    {
+        showSoundModal();
         return;
     }
     else if (currentMenuLevel == MENU_SYSTEM)

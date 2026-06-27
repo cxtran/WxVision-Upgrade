@@ -40,17 +40,16 @@
 // Light sensor gain (percentage)
 
 static AirSensorData g_airSensorData = {
-    false, NAN, NAN, NAN, -1, -1, -1, -1,
-#if USE_SCD40_SENSOR
-    "SCD40"
-#else
-    "ENS160"
-#endif
+    false, NAN, NAN, NAN, -1, -1, -1, -1, "Unavailable"
 };
 
 float aht20_temp = NAN, aht20_hum = NAN;
 bool airSensorReady = false;
 bool aht20Ready = false;
+bool scd40Present = false;
+bool ens160Present = false;
+bool aht20Present = false;
+bool bmp280Present = false;
 unsigned long airSensorInitMs = 0;
 unsigned long airSensorLastSuccessMs = 0;
 unsigned long aht20LastSuccessMs = 0;
@@ -71,12 +70,29 @@ Adafruit_AHTX0 aht20;
 Adafruit_BMP280 bmp280;
 #if USE_SCD40_SENSOR
 SensirionI2cScd4x scd4x;
+static unsigned long s_lastScd40InitAttemptMs = 0;
+static unsigned long s_scd40LastSuccessMs = 0;
+static unsigned long s_scd40InitMs = 0;
+static int16_t s_scd40LastError = 0;
+static uint32_t s_scd40ReadFailures = 0;
+static bool s_scd40Ready = false;
+static int s_scd40Co2Ppm = -1;
+static float s_scd40TempC = NAN;
+static float s_scd40Humidity = NAN;
 #endif
 #if USE_ENS160_SENSOR
 ENS160 ens160;
 static uint8_t s_ens160Address = 0;
 static uint8_t s_ens160Validity = 3;
 static unsigned long s_lastEns160InitAttemptMs = 0;
+static unsigned long s_ens160LastSuccessMs = 0;
+static unsigned long s_ens160InitMs = 0;
+static int16_t s_ens160LastError = 0;
+static uint32_t s_ens160ReadFailures = 0;
+static bool s_ens160Ready = false;
+static int s_ens160Eco2Ppm = -1;
+static int s_ens160TvocPpb = -1;
+static int s_ens160Aqi = -1;
 #endif
 static unsigned long s_lastAhtInitAttemptMs = 0;
 static unsigned long s_lastBmpInitAttemptMs = 0;
@@ -103,35 +119,135 @@ namespace
   constexpr uint32_t kAirSensorRestartThreshold = 3;
   constexpr unsigned long kSensorRetryIntervalMs = 15000UL;
 
-  void refreshAirSensorData()
-  {
-    g_airSensorData.sensorSource = activeAirSensorShortName();
-    g_airSensorData.pressureHpa = NAN;
-
 #if USE_SCD40_SENSOR
-    if (!airSensorDataIsFresh())
-    {
-      g_airSensorData.temperatureC = NAN;
-      g_airSensorData.humidity = NAN;
-    }
-    if (bmp280Ready && isfinite(bmp280_pressure) && bmp280_pressure > 200.0f)
-      g_airSensorData.pressureHpa = bmp280_pressure;
+  bool scd40DataIsFresh(unsigned long staleAfterMs = 90000UL)
+  {
+    return s_scd40LastSuccessMs != 0 && (millis() - s_scd40LastSuccessMs) <= staleAfterMs;
+  }
+
+  bool scd40IsWarmingUp(unsigned long warmupMs = 90000UL)
+  {
+    if (!scd40Present)
+      return false;
+    if (s_scd40InitMs == 0)
+      return true;
+    return (millis() - s_scd40InitMs) < warmupMs;
+  }
+
+  bool scd40HasFault()
+  {
+    return scd40Present && (!s_scd40Ready || (!scd40IsWarmingUp(180000UL) && !scd40DataIsFresh(180000UL)));
+  }
 #endif
 
 #if USE_ENS160_SENSOR
-    if (aht20DataIsFresh())
+  bool ens160DataIsFresh(unsigned long staleAfterMs = 90000UL)
+  {
+    return s_ens160LastSuccessMs != 0 && (millis() - s_ens160LastSuccessMs) <= staleAfterMs;
+  }
+
+  bool ens160IsWarmingUp(unsigned long warmupMs = 90000UL)
+  {
+    if (!ens160Present || !s_ens160Ready)
+      return false;
+    if (s_ens160Eco2Ppm > 0 || s_ens160TvocPpb >= 0 || s_ens160Aqi > 0)
+      return false;
+    if (s_ens160InitMs == 0)
+      return true;
+    return s_ens160Validity == 1 || s_ens160Validity == 2 || (millis() - s_ens160InitMs) < warmupMs;
+  }
+
+  bool ens160HasFault()
+  {
+    return ens160Present && (!s_ens160Ready || (!ens160IsWarmingUp(180000UL) && !ens160DataIsFresh(180000UL)));
+  }
+#endif
+
+  bool hasPrimaryScd40Co2()
+  {
+#if USE_SCD40_SENSOR
+    return scd40Present && scd40DataIsFresh() && s_scd40Co2Ppm > 0;
+#else
+    return false;
+#endif
+  }
+
+  void refreshAirSensorData()
+  {
+    g_airSensorData.temperatureC = NAN;
+    g_airSensorData.humidity = NAN;
+    g_airSensorData.pressureHpa = NAN;
+    g_airSensorData.co2Ppm = -1;
+    g_airSensorData.eco2Ppm = -1;
+    g_airSensorData.tvocPpb = -1;
+    g_airSensorData.aqi = -1;
+
+#if USE_SCD40_SENSOR
+    if (scd40DataIsFresh())
     {
-      g_airSensorData.temperatureC = aht20_temp;
-      g_airSensorData.humidity = aht20_hum;
+      g_airSensorData.co2Ppm = s_scd40Co2Ppm;
+      g_airSensorData.temperatureC = s_scd40TempC;
+      g_airSensorData.humidity = s_scd40Humidity;
     }
+#endif
+
+#if USE_ENS160_SENSOR
+    if (ens160DataIsFresh())
+    {
+      if (g_airSensorData.co2Ppm <= 0)
+        g_airSensorData.co2Ppm = s_ens160Eco2Ppm;
+      g_airSensorData.eco2Ppm = s_ens160Eco2Ppm;
+      g_airSensorData.tvocPpb = s_ens160TvocPpb;
+      g_airSensorData.aqi = s_ens160Aqi;
+    }
+#endif
+
+    if (!isfinite(g_airSensorData.temperatureC) && aht20DataIsFresh())
+      g_airSensorData.temperatureC = aht20_temp;
+    if (!isfinite(g_airSensorData.humidity) && aht20DataIsFresh())
+      g_airSensorData.humidity = aht20_hum;
     if (bmp280Ready && isfinite(bmp280_pressure) && bmp280_pressure > 200.0f)
       g_airSensorData.pressureHpa = bmp280_pressure;
+
+    airSensorReady = false;
+    airSensorInitMs = 0;
+    airSensorLastSuccessMs = 0;
+    airSensorLastError = 0;
+    airSensorReadFailures = 0;
+
+#if USE_SCD40_SENSOR
+    if (scd40Present)
+    {
+      airSensorReady = airSensorReady || s_scd40Ready;
+      if (airSensorInitMs == 0 || (s_scd40InitMs != 0 && s_scd40InitMs < airSensorInitMs))
+        airSensorInitMs = s_scd40InitMs;
+      if (s_scd40LastSuccessMs > airSensorLastSuccessMs)
+        airSensorLastSuccessMs = s_scd40LastSuccessMs;
+      airSensorLastError = s_scd40LastError;
+      airSensorReadFailures = s_scd40ReadFailures;
+    }
 #endif
+#if USE_ENS160_SENSOR
+    if (ens160Present)
+    {
+      airSensorReady = airSensorReady || s_ens160Ready;
+      if (airSensorInitMs == 0 || (s_ens160InitMs != 0 && s_ens160InitMs < airSensorInitMs))
+        airSensorInitMs = s_ens160InitMs;
+      if (s_ens160LastSuccessMs > airSensorLastSuccessMs)
+        airSensorLastSuccessMs = s_ens160LastSuccessMs;
+      if (airSensorLastError == 0)
+        airSensorLastError = s_ens160LastError;
+      airSensorReadFailures = max<uint32_t>(airSensorReadFailures, s_ens160ReadFailures);
+    }
+#endif
+
+    g_airSensorData.sensorSource = activeAirSensorShortName();
 
     g_airSensorData.valid =
         (g_airSensorData.co2Ppm > 0) || (g_airSensorData.eco2Ppm > 0) ||
         (g_airSensorData.tvocPpb >= 0) || (g_airSensorData.aqi >= 0) ||
-        isfinite(g_airSensorData.humidity) || isfinite(g_airSensorData.pressureHpa);
+        isfinite(g_airSensorData.temperatureC) || isfinite(g_airSensorData.humidity) ||
+        isfinite(g_airSensorData.pressureHpa);
   }
 
   bool i2cDeviceResponds(uint8_t address)
@@ -187,23 +303,36 @@ namespace
 #if USE_SCD40_SENSOR
   bool startScd40PeriodicMeasurement()
   {
-    airSensorInitMs = millis();
-    airSensorLastError = scd4x.startPeriodicMeasurement();
-    if (airSensorLastError == 0)
+    s_scd40InitMs = millis();
+    s_scd40LastError = scd4x.startPeriodicMeasurement();
+    if (s_scd40LastError == 0)
     {
-      airSensorReady = true;
-      airSensorReadFailures = 0;
+      scd40Present = true;
+      s_scd40Ready = true;
+      s_scd40ReadFailures = 0;
       WXV_SENSOR_LOG_PRINTLN(F("SCD40 initialized"));
       return true;
     }
 
-    airSensorReady = false;
-    WXV_SENSOR_LOG_PRINTF("SCD40 startPeriodicMeasurement failed: %d\n", airSensorLastError);
+    s_scd40Ready = false;
+    WXV_SENSOR_LOG_PRINTF("SCD40 startPeriodicMeasurement failed: %d\n", s_scd40LastError);
     return false;
   }
 
   bool initializeScd40()
   {
+    s_lastScd40InitAttemptMs = millis();
+    scd40Present = i2cDeviceResponds(0x62);
+    if (!scd40Present)
+    {
+      s_scd40Ready = false;
+      s_scd40Co2Ppm = -1;
+      s_scd40TempC = NAN;
+      s_scd40Humidity = NAN;
+      WXV_SENSOR_LOG_PRINTLN(F("SCD40 not detected"));
+      return false;
+    }
+
     scd4x.begin(Wire, 0x62);
 
     if (startScd40PeriodicMeasurement())
@@ -221,11 +350,11 @@ namespace
 
   void handleScd40ReadError(const char *step, int16_t error)
   {
-    airSensorLastError = error;
-    ++airSensorReadFailures;
+    s_scd40LastError = error;
+    ++s_scd40ReadFailures;
     WXV_SENSOR_LOG_PRINTF("SCD40 %s failed: %d\n", step, error);
 
-    if (airSensorReadFailures < kAirSensorRestartThreshold)
+    if (s_scd40ReadFailures < kAirSensorRestartThreshold)
       return;
 
     WXV_SENSOR_LOG_PRINTLN(F("SCD40 restarting periodic measurement"));
@@ -241,11 +370,21 @@ namespace
   {
 #if !USE_AHT20_SENSOR
     aht20Ready = false;
+    aht20Present = false;
     aht20_temp = NAN;
     aht20_hum = NAN;
     return false;
 #else
     s_lastAhtInitAttemptMs = millis();
+    aht20Present = i2cDeviceResponds(0x38);
+    if (!aht20Present)
+    {
+      aht20Ready = false;
+      aht20_temp = NAN;
+      aht20_hum = NAN;
+      WXV_SENSOR_LOG_PRINTLN(F("AHT20/AHT21 not detected"));
+      return false;
+    }
     if (aht20.begin(&Wire))
     {
       aht20Ready = true;
@@ -265,11 +404,21 @@ namespace
   {
 #if !USE_BMP280_SENSOR
     bmp280Ready = false;
+    bmp280Present = false;
     bmp280_temp = NAN;
     bmp280_pressure = NAN;
     return false;
 #else
     s_lastBmpInitAttemptMs = millis();
+    bmp280Present = i2cDeviceResponds(0x76) || i2cDeviceResponds(0x77);
+    if (!bmp280Present)
+    {
+      bmp280Ready = false;
+      bmp280_temp = NAN;
+      bmp280_pressure = NAN;
+      WXV_SENSOR_LOG_PRINTLN(F("BMP280 not detected"));
+      return false;
+    }
     if (bmp280.begin(0x76))
     {
       bmp280Ready = true;
@@ -301,11 +450,15 @@ namespace
   {
     static const uint8_t kEns160Addresses[] = {0x52, 0x53};
     s_lastEns160InitAttemptMs = millis();
-    airSensorInitMs = s_lastEns160InitAttemptMs;
-    airSensorReady = false;
+    s_ens160InitMs = s_lastEns160InitAttemptMs;
+    s_ens160Ready = false;
+    ens160Present = false;
 
     for (uint8_t address : kEns160Addresses)
     {
+      if (!i2cDeviceResponds(address))
+        continue;
+      ens160Present = true;
       ens160.begin(&Wire, address);
       if (!ens160.init())
         continue;
@@ -314,21 +467,21 @@ namespace
 
       s_ens160Address = address;
       s_ens160Validity = 2;
-      airSensorReady = true;
-      airSensorLastError = 0;
-      airSensorReadFailures = 0;
+      s_ens160Ready = true;
+      s_ens160LastError = 0;
+      s_ens160ReadFailures = 0;
       WXV_SENSOR_LOG_PRINTF("ENS160 initialized at 0x%02X\n", address);
       return true;
     }
 
-    airSensorLastError = RESULT_IO_ERROR;
-    WXV_SENSOR_LOG_PRINTLN(F("ENS160 not detected"));
+    s_ens160LastError = RESULT_IO_ERROR;
+    WXV_SENSOR_LOG_PRINTLN(ens160Present ? F("ENS160 detected but init failed") : F("ENS160 not detected"));
     return false;
   }
 
   void writeEns160Compensation()
   {
-    if (!airSensorReady || !aht20DataIsFresh())
+    if (!s_ens160Ready || !aht20DataIsFresh())
       return;
 
     // ENS160 eCO2 is estimated from VOC behavior. Feed external AHT20/AHT21
@@ -689,48 +842,41 @@ void setupSensors()
 void readAirSensor()
 {
 #if USE_SCD40_SENSOR
-  if (!airSensorReady)
+  if (!s_scd40Ready)
   {
-    initializeScd40();
-    refreshAirSensorData();
-    return;
-  }
-
-  bool isDataReady = false;
-  int16_t error = scd4x.getDataReadyStatus(isDataReady);
-  if (error != 0)
-  {
-    handleScd40ReadError("getDataReadyStatus", error);
-    refreshAirSensorData();
-    return;
-  }
-  if (isDataReady)
-  {
-    uint16_t co2 = 0;
-    float tempC = NAN;
-    float humidity = NAN;
-    error = scd4x.readMeasurement(co2, tempC, humidity);
-    if (error != 0)
-    {
-      handleScd40ReadError("readMeasurement", error);
-      refreshAirSensorData();
-      return;
-    }
-
-    g_airSensorData.co2Ppm = static_cast<int>(co2);
-    g_airSensorData.temperatureC = tempC;
-    g_airSensorData.humidity = humidity;
-    g_airSensorData.eco2Ppm = -1;
-    g_airSensorData.tvocPpb = -1;
-    g_airSensorData.sensorSource = activeAirSensorShortName();
-    airSensorReady = true;
-    airSensorLastError = 0;
-    airSensorReadFailures = 0;
-    airSensorLastSuccessMs = millis();
+    if (s_lastScd40InitAttemptMs == 0 || (millis() - s_lastScd40InitAttemptMs) >= kSensorRetryIntervalMs)
+      initializeScd40();
   }
   else
   {
-    if (airSensorLastSuccessMs != 0 && (millis() - airSensorLastSuccessMs) > 180000UL)
+    bool isDataReady = false;
+    int16_t error = scd4x.getDataReadyStatus(isDataReady);
+    if (error != 0)
+    {
+      handleScd40ReadError("getDataReadyStatus", error);
+    }
+    else if (isDataReady)
+    {
+      uint16_t co2 = 0;
+      float tempC = NAN;
+      float humidity = NAN;
+      error = scd4x.readMeasurement(co2, tempC, humidity);
+      if (error != 0)
+      {
+        handleScd40ReadError("readMeasurement", error);
+      }
+      else
+      {
+        s_scd40Co2Ppm = static_cast<int>(co2);
+        s_scd40TempC = tempC;
+        s_scd40Humidity = humidity;
+        s_scd40Ready = true;
+        s_scd40LastError = 0;
+        s_scd40ReadFailures = 0;
+        s_scd40LastSuccessMs = millis();
+      }
+    }
+    else if (s_scd40LastSuccessMs != 0 && (millis() - s_scd40LastSuccessMs) > 180000UL)
     {
       WXV_SENSOR_LOG_PRINTLN(F("SCD40 stale, restarting measurement"));
       scd4x.stopPeriodicMeasurement();
@@ -743,44 +889,40 @@ void readAirSensor()
 #endif
 
 #if USE_ENS160_SENSOR
-  if (!airSensorReady)
+  if (!s_ens160Ready)
   {
     const unsigned long now = millis();
     if (s_lastEns160InitAttemptMs == 0 || (now - s_lastEns160InitAttemptMs) >= kSensorRetryIntervalMs)
       initializeEns160();
-    refreshAirSensorData();
-    return;
   }
-
-  writeEns160Compensation();
-  const Result result = ens160.update();
-  if (result != RESULT_OK)
+  else
   {
-    airSensorLastError = result;
-    ++airSensorReadFailures;
-    if (airSensorReadFailures >= kAirSensorRestartThreshold)
-      initializeEns160();
-    refreshAirSensorData();
-    return;
-  }
+    writeEns160Compensation();
+    const Result result = ens160.update();
+    if (result != RESULT_OK)
+    {
+      s_ens160LastError = result;
+      ++s_ens160ReadFailures;
+      if (s_ens160ReadFailures >= kAirSensorRestartThreshold)
+        initializeEns160();
+    }
+    else
+    {
+      s_ens160LastError = 0;
+      s_ens160ReadFailures = 0;
+      s_ens160Validity = static_cast<uint8_t>(ens160ValidityState(ens160.getDeviceStatus()));
 
-  airSensorLastError = 0;
-  airSensorReadFailures = 0;
-  s_ens160Validity = static_cast<uint8_t>(ens160ValidityState(ens160.getDeviceStatus()));
-
-  if (ens160.hasNewData())
-  {
-    const int eco2 = static_cast<int>(ens160.getEco2());
-    const int tvoc = static_cast<int>(ens160.getTvoc());
-    const int aqi = static_cast<int>(ens160.getAirQualityIndex_UBA());
-
-    // ENS160 reports estimated CO2 (eCO2), not direct NDIR CO2 like SCD40.
-    g_airSensorData.co2Ppm = (eco2 > 0) ? eco2 : -1;
-    g_airSensorData.eco2Ppm = (eco2 > 0) ? eco2 : -1;
-    g_airSensorData.tvocPpb = (tvoc >= 0) ? tvoc : -1;
-    g_airSensorData.aqi = (aqi > 0) ? aqi : -1;
-    g_airSensorData.sensorSource = activeAirSensorShortName();
-    airSensorLastSuccessMs = millis();
+      if (ens160.hasNewData())
+      {
+        s_ens160Eco2Ppm = static_cast<int>(ens160.getEco2());
+        s_ens160TvocPpb = static_cast<int>(ens160.getTvoc());
+        s_ens160Aqi = static_cast<int>(ens160.getAirQualityIndex_UBA());
+        s_ens160Eco2Ppm = (s_ens160Eco2Ppm > 0) ? s_ens160Eco2Ppm : -1;
+        s_ens160TvocPpb = (s_ens160TvocPpb >= 0) ? s_ens160TvocPpb : -1;
+        s_ens160Aqi = (s_ens160Aqi > 0) ? s_ens160Aqi : -1;
+        s_ens160LastSuccessMs = millis();
+      }
+    }
   }
 #endif
 
@@ -805,6 +947,7 @@ void readAuxEnvSensors()
     }
     else
     {
+      aht20Ready = false;
       aht20_temp = NAN;
       aht20_hum = NAN;
     }
@@ -861,29 +1004,22 @@ IndoorSensorData getIndoorSensorData()
 
 bool airSensorDataIsFresh(unsigned long staleAfterMs)
 {
-  return airSensorLastSuccessMs != 0 && (millis() - airSensorLastSuccessMs) <= staleAfterMs;
+  return currentAirCo2Ppm() > 0 && airSensorLastSuccessMs != 0 && (millis() - airSensorLastSuccessMs) <= staleAfterMs;
 }
 
 bool airSensorIsWarmingUp(unsigned long warmupMs)
 {
+  if (hasPrimaryScd40Co2())
+  {
 #if USE_SCD40_SENSOR
-  if (airSensorInitMs == 0)
-    return true;
-  return (millis() - airSensorInitMs) < warmupMs;
+    return scd40IsWarmingUp(warmupMs);
 #endif
+  }
 #if USE_ENS160_SENSOR
-  if (!airSensorReady)
-    return false;
-  // Once ENS160 is already producing usable eCO2/TVOC/AQI readings, prefer
-  // reporting it as active instead of keeping the UI/web in a perpetual
-  // "warming" state due to conservative validity flags.
-  if (g_airSensorData.co2Ppm > 0 || g_airSensorData.eco2Ppm > 0 ||
-      g_airSensorData.tvocPpb >= 0 || g_airSensorData.aqi > 0)
-    return false;
-  if (airSensorInitMs == 0)
-    return true;
-  return s_ens160Validity == 1 || s_ens160Validity == 2 || (millis() - airSensorInitMs) < warmupMs;
+  if (ens160Present)
+    return ens160IsWarmingUp(warmupMs);
 #endif
+  return false;
 }
 
 bool aht20DataIsFresh(unsigned long staleAfterMs)
@@ -894,30 +1030,22 @@ bool aht20DataIsFresh(unsigned long staleAfterMs)
 float currentIndoorTemperatureSensorC()
 {
 #if USE_SCD40_SENSOR
-  if (isfinite(g_airSensorData.temperatureC) && airSensorDataIsFresh())
-    return g_airSensorData.temperatureC;
+  if (scd40DataIsFresh() && isfinite(s_scd40TempC))
+    return s_scd40TempC;
+#endif
   if (isfinite(aht20_temp) && aht20DataIsFresh())
     return aht20_temp;
-#endif
-#if USE_ENS160_SENSOR
-  if (isfinite(aht20_temp) && aht20DataIsFresh())
-    return aht20_temp;
-#endif
   return NAN;
 }
 
 float currentIndoorHumiditySensorPercent()
 {
 #if USE_SCD40_SENSOR
-  if (isfinite(g_airSensorData.humidity) && airSensorDataIsFresh())
-    return g_airSensorData.humidity;
+  if (scd40DataIsFresh() && isfinite(s_scd40Humidity))
+    return s_scd40Humidity;
+#endif
   if (isfinite(aht20_hum) && aht20DataIsFresh())
     return aht20_hum;
-#endif
-#if USE_ENS160_SENSOR
-  if (isfinite(aht20_hum) && aht20DataIsFresh())
-    return aht20_hum;
-#endif
   return NAN;
 }
 
@@ -941,12 +1069,11 @@ bool indoorTempHumidityUsingFallback()
 {
   return
 #if USE_SCD40_SENSOR
-         (!isfinite(g_airSensorData.temperatureC) || !airSensorDataIsFresh()) &&
+         scd40Present && (!isfinite(s_scd40TempC) || !scd40DataIsFresh()) &&
 #else
          false &&
 #endif
-         isfinite(aht20_temp) && aht20DataIsFresh() &&
-         isfinite(aht20_hum);
+         isfinite(aht20_temp) && aht20DataIsFresh() && isfinite(aht20_hum);
 }
 
 int currentAirCo2Ppm()
@@ -971,8 +1098,12 @@ int currentAirQualityIndex()
 
 bool airSensorUsesEstimatedCo2()
 {
+#if USE_SCD40_SENSOR
+  if (hasPrimaryScd40Co2())
+    return false;
+#endif
 #if USE_ENS160_SENSOR
-  return true;
+  return ens160Present;
 #else
   return false;
 #endif
@@ -986,37 +1117,104 @@ const char *airSensorCo2Label()
 const char *activeAirSensorShortName()
 {
 #if USE_SCD40_SENSOR
-  return "SCD40";
-#else
-  return "ENS160";
+  if (scd40Present)
+    return "SCD40";
 #endif
+#if USE_ENS160_SENSOR
+  if (ens160Present)
+    return "ENS160";
+#endif
+  return "Unavailable";
 }
 
 const char *activeAirSensorLongName()
 {
-#if USE_SCD40_SENSOR
-  return "SCD40";
-#else
-  return "ENS160 + AHT20/AHT21 + BMP280";
+#if USE_SCD40_SENSOR && USE_ENS160_SENSOR
+  if (scd40Present && ens160Present)
+    return "SCD40 + ENS160 + AHT20/AHT21 + BMP280";
 #endif
+#if USE_SCD40_SENSOR
+  if (scd40Present)
+    return "SCD40";
+#endif
+#if USE_ENS160_SENSOR
+  if (ens160Present)
+    return "ENS160 + AHT20/AHT21 + BMP280";
+#endif
+  if (aht20Present || bmp280Present)
+    return "AHT20/AHT21 + BMP280";
+  return "Unavailable";
 }
 
 const char *currentIndoorTemperatureSourceLabel()
 {
 #if USE_SCD40_SENSOR
-  return indoorTempHumidityUsingFallback() ? "AHT20 fallback" : "SCD40";
-#else
-  return aht20Ready ? "AHT20/AHT21" : "Unavailable";
+  if (scd40Present && !indoorTempHumidityUsingFallback())
+    return "SCD40";
 #endif
+  if (aht20Present)
+    return "AHT20/AHT21";
+  return "Unavailable";
 }
 
 const char *currentIndoorHumiditySourceLabel()
 {
 #if USE_SCD40_SENSOR
-  return indoorTempHumidityUsingFallback() ? "AHT20 fallback" : "SCD40";
-#else
-  return aht20Ready ? "AHT20/AHT21" : "Unavailable";
+  if (scd40Present && !indoorTempHumidityUsingFallback())
+    return "SCD40";
 #endif
+  if (aht20Present)
+    return "AHT20/AHT21";
+  return "Unavailable";
+}
+
+bool hasAnyInternalSensors()
+{
+  return scd40Present || ens160Present || aht20Present || bmp280Present;
+}
+
+bool hasIndoorEnvironmentSensors()
+{
+  return hasIndoorTemperatureSensor() || hasIndoorHumiditySensor() || hasIndoorPressureSensor();
+}
+
+bool hasIndoorAirQualitySensors()
+{
+  return hasIndoorCo2Sensor();
+}
+
+bool hasIndoorTemperatureSensor()
+{
+  return scd40Present || aht20Present;
+}
+
+bool hasIndoorHumiditySensor()
+{
+  return scd40Present || aht20Present;
+}
+
+bool hasIndoorPressureSensor()
+{
+  return bmp280Present;
+}
+
+bool hasIndoorCo2Sensor()
+{
+  return scd40Present || ens160Present;
+}
+
+bool internalSensorFailureActive()
+{
+  const bool ahtFault = aht20Present && (!aht20Ready || !aht20DataIsFresh(180000UL));
+  const bool bmpFault = bmp280Present && !bmp280Ready;
+  return ahtFault || bmpFault
+#if USE_SCD40_SENSOR
+         || scd40HasFault()
+#endif
+#if USE_ENS160_SENSOR
+         || ens160HasFault()
+#endif
+      ;
 }
 
 

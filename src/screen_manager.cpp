@@ -206,6 +206,7 @@ bool isRotationBlocked()
            deviceModal.isActive() ||
            wifiSettingsModal.isActive() ||
            displayModal.isActive() ||
+           soundModal.isActive() ||
            mqttModal.isActive() ||
            weatherModal.isActive() ||
            tempestModal.isActive() ||
@@ -232,6 +233,7 @@ bool isTemporaryAlertBlocked()
            deviceModal.isActive() ||
            wifiSettingsModal.isActive() ||
            displayModal.isActive() ||
+           soundModal.isActive() ||
            alarmModal.isActive() ||
            mqttModal.isActive() ||
            weatherModal.isActive() ||

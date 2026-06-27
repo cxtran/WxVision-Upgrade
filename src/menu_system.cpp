@@ -78,6 +78,14 @@ bool g_sdMp3PlaybackUiActive = false;
 bool g_sdMp3VolumeDirty = false;
 unsigned long g_sdMp3VolumeDisplayUntilMs = 0;
 int g_sdMp3DisplayedVolumePercent = -1;
+enum class SdMp3OverlayMode
+{
+    None,
+    Volume,
+    Action,
+};
+SdMp3OverlayMode g_sdMp3OverlayMode = SdMp3OverlayMode::None;
+char g_sdMp3OverlayAction[12] = "";
 unsigned long g_sdMp3LastRenderMs = 0;
 unsigned long g_sdMp3PlayerLastInteractionMs = 0;
 unsigned long g_sdMp3LastTitleScrollMs = 0;
@@ -600,6 +608,10 @@ void updateSdMp3PlayerUiState(const wxv::audio::SdMp3PlaybackState &state,
         if (!currentPath.isEmpty() && wxv::announce::isActive())
         {
             g_sdMp3PlayerUiPhase = SdMp3PlayerUiPhase::Interrupted;
+        }
+        else if (!currentPath.isEmpty())
+        {
+            g_sdMp3PlayerUiPhase = SdMp3PlayerUiPhase::Ready;
         }
         else if (currentPath.isEmpty())
         {
@@ -1628,7 +1640,6 @@ void drawTinyStopIcon(int x, int y, uint16_t color)
 
 void drawTinyFolderIcon(int x, int y, uint16_t color)
 {
-    dma_display->fillRect(x - 1, y, 8, 7, ui_theme::mp3TitleBg());
     dma_display->drawRect(x, y + 2, 7, 4, color);
     dma_display->drawFastHLine(x + 1, y + 1, 3, color);
 }
@@ -1757,18 +1768,25 @@ void renderCompactBrowserClip(const String &text,
         {
             lastScrollMs = now;
             ++scrollOffset;
-            const int maxOffset = max(0, textW - clipW);
-            if (scrollOffset > maxOffset)
+            const int wrapWidth = textW + 8;
+            if (scrollOffset >= wrapWidth)
             {
                 scrollOffset = 0;
             }
         }
     }
 
-    dma_display->fillRect(clipX, rowTop, clipW, kSdMp3BrowserRowHeight, bgColor);
+    const int clearX = max(0, clipX - 1);
+    const int clearRight = min(PANEL_RES_X, clipX + clipW + 1);
+    dma_display->fillRect(clearX, rowTop, max(0, clearRight - clearX), kSdMp3BrowserRowHeight, bgColor);
     dma_display->setTextColor(color);
     dma_display->setCursor(clipX - scrollOffset, rowTop + 1);
     dma_display->print(value);
+    if (needsScroll)
+    {
+        dma_display->setCursor(clipX - scrollOffset + textW + 8, rowTop + 1);
+        dma_display->print(value);
+    }
 }
 
 void drawMp3SceneTime(int x, int y, uint32_t ms, uint16_t color, bool rightAlign = false)
@@ -2544,7 +2562,7 @@ void drawMp3CompactInfoRow(int y)
     switch (dateFmt)
     {
     case 0:
-        snprintf(dateBuf, sizeof(dateBuf), "%02d-%02d-%02d",
+        snprintf(dateBuf, sizeof(dateBuf), "%02d/%02d/%02d",
                  localNow.year() % 100,
                  localNow.month(),
                  localNow.day());
@@ -2623,15 +2641,28 @@ void drawMp3CompactInfoRow(int y)
 void adjustSdMp3Volume(int delta)
 {
     const int nextVolume = constrain(mp3Volume + delta, 0, 100);
-    if (nextVolume == mp3Volume)
+    if (nextVolume != mp3Volume)
+    {
+        mp3Volume = nextVolume;
+        wxv::audio::setSdMp3VolumePercent(mp3Volume);
+        g_sdMp3VolumeDirty = true;
+    }
+    g_sdMp3DisplayedVolumePercent = mp3Volume;
+    g_sdMp3OverlayMode = SdMp3OverlayMode::Volume;
+    g_sdMp3VolumeDisplayUntilMs = millis() + 5000UL;
+}
+
+void showSdMp3ActionOverlay(const char *label)
+{
+    if (label == nullptr || label[0] == '\0')
     {
         return;
     }
-    mp3Volume = nextVolume;
-    wxv::audio::setSdMp3VolumePercent(mp3Volume);
-    g_sdMp3VolumeDirty = true;
-    g_sdMp3DisplayedVolumePercent = mp3Volume;
-    g_sdMp3VolumeDisplayUntilMs = millis() + 5000UL;
+
+    strncpy(g_sdMp3OverlayAction, label, sizeof(g_sdMp3OverlayAction) - 1);
+    g_sdMp3OverlayAction[sizeof(g_sdMp3OverlayAction) - 1] = '\0';
+    g_sdMp3OverlayMode = SdMp3OverlayMode::Action;
+    g_sdMp3VolumeDisplayUntilMs = millis() + 1800UL;
 }
 
 void executeMp3ButtonAction()
@@ -2766,14 +2797,18 @@ void drawSdMp3BrowserAppScreen()
     dma_display->setTextWrap(false);
 
     const uint16_t accent = mp3AccentColor();
+    const uint16_t listBg = ui_theme::mp3Background();
+    const uint16_t rowDivider = ui_theme::mp3BrowserRowDivider();
+    const uint16_t selectedRowBg = ui_theme::mp3ProgressBg();
     dma_display->fillRect(0, 0, PANEL_RES_X, 8, ui_theme::mp3TitleBg());
     dma_display->drawFastHLine(0, 7, PANEL_RES_X, ui_theme::mp3TitleUnderline());
     dma_display->setTextColor(ui_theme::mp3TitleFg());
     dma_display->setCursor(1, 0);
     dma_display->print("Files");
+    const bool closeSelected = g_sdMp3BrowserFocus == SdMp3BrowserFocus::Close;
     drawThemedMp3Button(PANEL_RES_X - 10, 0, 10, nullptr,
-                        g_sdMp3BrowserFocus == SdMp3BrowserFocus::Close,
-                        true, Mp3ButtonGlyph::CloseX);
+                        closeSelected,
+                        closeSelected, Mp3ButtonGlyph::CloseX);
 
     const size_t pageCount = max<size_t>(1, (g_sdMp3BrowserCount + (kSdMp3BrowserVisibleRows - 1)) / kSdMp3BrowserVisibleRows);
     const size_t page = min(g_sdMp3Page, pageCount - 1);
@@ -2814,8 +2849,12 @@ void drawSdMp3BrowserAppScreen()
                                   g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListItem;
         const bool selectedPlay = inRange && index == g_currentSdMp3Index &&
                                   g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListPlay;
-        dma_display->fillRect(0, rowTop, PANEL_RES_X, kSdMp3BrowserRowHeight, ui_theme::mp3Background());
-        dma_display->drawFastHLine(0, rowTop, PANEL_RES_X, ui_theme::mp3BrowserRowDivider());
+        const bool selectedRow = selectedItem || selectedPlay;
+        dma_display->fillRect(0, rowTop, PANEL_RES_X, kSdMp3BrowserRowHeight, selectedRow ? selectedRowBg : listBg);
+        if (row > 0)
+        {
+            dma_display->drawFastHLine(2, rowTop, PANEL_RES_X - 4, rowDivider);
+        }
         dma_display->setTextColor(selectedItem ? accent : ui_theme::mp3BrowserText());
         dma_display->setCursor(1, y);
         if (!inRange)
@@ -2827,40 +2866,45 @@ void drawSdMp3BrowserAppScreen()
                                       !g_selectedSdMp3Path.isEmpty() &&
                                       g_selectedSdMp3Path.equals(entry->path);
         const uint16_t rowFg = selectedItem ? accent : ui_theme::mp3BrowserText();
-        const uint16_t rowBg = ui_theme::mp3Background();
+        const uint16_t rowBg = selectedRow ? selectedRowBg : listBg;
         const uint16_t iconFg = entry->isDir
-                                    ? (selectedItem ? ui_theme::mp3BrowserText() : ui_theme::mp3BrowserDirIcon())
+                                    ? (selectedRow ? accent : ui_theme::mp3BrowserDirIcon())
                                     : rowFg;
+        const int fileMarkerX = 2;
+        const int fileTextX = currentlyPlaying ? 8 : 2;
+        const int fileTextW = currentlyPlaying ? 44 : 50;
 
         if (entry->isDir)
         {
-            drawTinyFolderIcon(1, rowTop + 1, iconFg);
+            drawTinyFolderIcon(2, rowTop + 1, iconFg);
         }
-        else if (!selectedItem)
+        else if (currentlyPlaying)
         {
-            dma_display->print(currentlyPlaying ? ">" : " ");
+            dma_display->setTextColor(accent);
+            dma_display->setCursor(fileMarkerX, y);
+            dma_display->print(">");
         }
 
         String label = String(entry->label);
         if (selectedItem)
         {
-            const int textClipX = entry->isDir ? 9 : 1;
-            const int textClipW = entry->isDir ? 44 : 52;
+            const int textClipX = entry->isDir ? 11 : fileTextX;
+            const int textClipW = entry->isDir ? 40 : fileTextW;
             renderCompactBrowserClip(label, textClipX, rowTop, textClipW,
                                      rowFg, rowBg, g_sdMp3BrowserScroll, g_sdMp3LastBrowserScrollMs, 140UL);
             if (entry->isDir)
             {
-                drawTinyFolderIcon(1, rowTop + 1, iconFg);
+                drawTinyFolderIcon(2, rowTop + 1, iconFg);
             }
         }
         else
         {
-            if (label.length() > 8)
+            if (label.length() > (entry->isDir ? 7 : (currentlyPlaying ? 7 : 8)))
             {
-                label = label.substring(0, 8);
+                label = label.substring(0, entry->isDir ? 7 : (currentlyPlaying ? 7 : 8));
             }
-            dma_display->setTextColor(rowFg);
-            dma_display->setCursor(9, y);
+            dma_display->setTextColor(selectedRow ? accent : rowFg);
+            dma_display->setCursor(entry->isDir ? 11 : fileTextX, y);
             dma_display->print(label);
         }
 
@@ -2868,15 +2912,17 @@ void drawSdMp3BrowserAppScreen()
         {
             if (selectedPlay)
             {
-                dma_display->fillRect(54, rowTop, 10, kSdMp3BrowserRowHeight, accent);
-                dma_display->drawRect(54, rowTop, 10, kSdMp3BrowserRowHeight, ui_theme::mp3BrowserText());
+                dma_display->fillRect(53, rowTop + 1, 10, kSdMp3BrowserRowHeight - 2, accent);
+                dma_display->drawRect(53, rowTop, 10, kSdMp3BrowserRowHeight, ui_theme::mp3BrowserText());
             }
             else
             {
-                dma_display->fillRect(54, rowTop + 1, 10, kSdMp3BrowserRowHeight - 2, ui_theme::mp3BrowserPlayBg());
-                dma_display->drawRect(54, rowTop, 10, kSdMp3BrowserRowHeight, accent);
+                dma_display->fillRect(53, rowTop + 1, 10, kSdMp3BrowserRowHeight - 2,
+                                      selectedRow ? listBg : ui_theme::mp3BrowserPlayBg());
+                dma_display->drawRect(53, rowTop, 10, kSdMp3BrowserRowHeight,
+                                      selectedRow ? accent : rowDivider);
             }
-            drawTinyPlayIcon(57, rowTop + 1, selectedPlay ? ui_theme::mp3Background() : ui_theme::mp3BrowserPlayFg());
+            drawTinyPlayIcon(56, rowTop + 1, selectedPlay ? ui_theme::mp3Background() : ui_theme::mp3BrowserPlayFg());
         }
     }
 }
@@ -2989,29 +3035,20 @@ void drawSdMp3PlayerAppScreen()
 
     static constexpr int kMp3TimeBandTop = 16;
     static constexpr int kMp3TimeBandHeight = 8;
+    const bool loadingPhase = g_sdMp3PlayerUiPhase == SdMp3PlayerUiPhase::Loading;
+    const int progressH = loadingPhase ? 1 : 2;
     dma_display->fillRect(0, kMp3TimeBandTop, PANEL_RES_X, kMp3TimeBandHeight, ui_theme::mp3Background());
-    dma_display->fillRect(0, progressY, 1, 3, ui_theme::mp3Background());
-    dma_display->fillRect(PANEL_RES_X - 1, progressY, 1, 3, ui_theme::mp3Background());
-    dma_display->fillRect(1, progressY, PANEL_RES_X - 2, 2, ui_theme::mp3ProgressBg());
-    if (g_sdMp3PlayerUiPhase == SdMp3PlayerUiPhase::Loading)
+    if (!loadingPhase)
     {
-        const unsigned long now = millis();
-        const int trackWidth = PANEL_RES_X - 2;
-        const int sweepW = min(14, max(8, trackWidth / 5));
-        const int sweepRange = trackWidth + sweepW;
-        const int sweepX = static_cast<int>((now / 55UL) % static_cast<unsigned long>(max(1, sweepRange))) - sweepW;
-        const int drawX = max(1, 1 + sweepX);
-        const int clipRight = min(PANEL_RES_X - 1, 1 + sweepX + sweepW);
-        if (clipRight > drawX)
+        dma_display->fillRect(0, progressY, 1, progressH + 1, ui_theme::mp3Background());
+        dma_display->fillRect(PANEL_RES_X - 1, progressY, 1, progressH + 1, ui_theme::mp3Background());
+        dma_display->fillRect(1, progressY, PANEL_RES_X - 2, progressH, ui_theme::mp3ProgressBg());
+        if (progressReady && progressWidth > 0)
         {
-            dma_display->fillRect(drawX, progressY, clipRight - drawX, 2, accent);
+            dma_display->fillRect(1, progressY, max(0, progressWidth), progressH, accent);
         }
     }
-    else if (progressReady && progressWidth > 0)
-    {
-        dma_display->fillRect(1, progressY, max(0, progressWidth), 2, accent);
-    }
-    if (g_sdMp3PlayerUiPhase == SdMp3PlayerUiPhase::Loading)
+    if (loadingPhase)
     {
         if (volumeVisible)
         {
@@ -3027,7 +3064,7 @@ void drawSdMp3PlayerAppScreen()
             }
             const int textX = max(1, (PANEL_RES_X - getTextWidth(loadingText.c_str())) / 2);
             dma_display->setTextColor(accent);
-            dma_display->setCursor(textX, timeTop - 1);
+            dma_display->setCursor(textX, kMp3TimeBandTop);
             dma_display->print(loadingText);
         }
     }
@@ -3514,6 +3551,41 @@ void showAudioAnnouncementsModal()
     audioAnnouncementsModal.show();
 }
 
+void showSoundModal()
+{
+    if (currentMenuLevel != MENU_NONE && currentMenuLevel != MENU_MAIN)
+    {
+        pushMenu(currentMenuLevel);
+    }
+    currentMenuLevel = MENU_SOUND;
+    menuActive = true;
+
+    String labels[] = {
+        "Speaker Tone Volume (0-100)",
+        "Notification Volume (0-100)",
+        "Media Player Volume (0-100)",
+        "Alarm Volume (0-100)"};
+    InfoFieldType types[] = {InfoNumber, InfoNumber, InfoNumber, InfoNumber};
+    int *numberRefs[] = {&speakerVolume, &notificationVolume, &mp3Volume, &alarmVolume};
+
+    soundModal.setLines(labels, types, 4);
+    soundModal.setValueRefs(numberRefs, 4, nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr);
+    soundModal.setShowNumberArrows(true);
+    soundModal.setShowChooserArrows(false);
+    soundModal.setShowForwardArrow(false);
+    soundModal.setKeepOpenOnSelect(true);
+    soundModal.setCallback([](bool /*accepted*/, int /*btnIdx*/) {
+        speakerVolume = constrain(speakerVolume, 0, 100);
+        notificationVolume = constrain(notificationVolume, 0, 100);
+        mp3Volume = constrain(mp3Volume, 0, 100);
+        alarmVolume = constrain(alarmVolume, 0, 100);
+        wxv::audio::setSdMp3VolumePercent(mp3Volume);
+        wxv::announce::refreshOutputVolume();
+        saveDeviceSettings();
+    });
+    soundModal.show();
+}
+
 void showSystemModal()
 {
     if (currentMenuLevel != MENU_NONE && currentMenuLevel != MENU_MAIN)
@@ -3524,9 +3596,6 @@ void showSystemModal()
     menuActive = true;
 
     String labels[] = {
-        "Speaker Tone Volume (0-100)",
-        "Notification Volume (0-100)",
-        "Media Player Volume (0-100)",
         "MP3 Mode",
         "Audio Announcements",
         "Date & Time",
@@ -3543,18 +3612,17 @@ void showSystemModal()
         "Reboot"};
 
     InfoFieldType types[] = {
-        InfoNumber, InfoNumber, InfoNumber, InfoChooser, InfoButton, InfoButton, InfoButton, InfoButton,
+        InfoChooser, InfoButton, InfoButton, InfoButton, InfoButton,
         InfoButton, InfoButton, InfoButton, InfoButton,
-        InfoButton, InfoButton, InfoButton, InfoButton, InfoButton, InfoButton};
-    int *numberRefs[] = {&speakerVolume, &notificationVolume, &mp3Volume};
+        InfoButton, InfoButton, InfoButton, InfoButton, InfoButton};
     int *chooserRefs[] = {&mp3PlayMode};
     static const char *mp3ModeOpts[] = {"Continue", "Repeat 1", "All", "Shuffle"};
     const char *const *chooserOpts[] = {mp3ModeOpts};
     int chooserCounts[] = {4};
 
-    systemModal.setLines(labels, types, 17);
-    systemModal.setValueRefs(numberRefs, 3, chooserRefs, 1, chooserOpts, chooserCounts, nullptr, 0, nullptr);
-    systemModal.setShowNumberArrows(true);
+    systemModal.setLines(labels, types, 14);
+    systemModal.setValueRefs(nullptr, 0, chooserRefs, 1, chooserOpts, chooserCounts, nullptr, 0, nullptr);
+    systemModal.setShowNumberArrows(false);
     systemModal.setShowChooserArrows(true);
     systemModal.setShowForwardArrow(true);
     systemModal.setKeepOpenOnSelect(true);
@@ -3569,13 +3637,8 @@ void showSystemModal()
             action = systemModal.getSelIndex();
         }
 
-        // Persist volume/mode regardless of which action chosen
-        speakerVolume = constrain(speakerVolume, 0, 100);
-        notificationVolume = constrain(notificationVolume, 0, 100);
-        mp3Volume = constrain(mp3Volume, 0, 100);
+        // Persist mode regardless of which action chosen
         mp3PlayMode = constrain(mp3PlayMode, 0, 3);
-        wxv::audio::setSdMp3VolumePercent(mp3Volume);
-        wxv::announce::refreshOutputVolume();
         saveDeviceSettings();
 
         if (action >= 0)
@@ -3583,60 +3646,57 @@ void showSystemModal()
             switch (action)
             {
             case 0:
-            case 1:
-            case 2:
-            case 3:
                 break;
-            case 4:
+            case 1:
                 systemModal.hide();
                 showAudioAnnouncementsModal();
                 return;
-            case 5:
+            case 2:
                 systemModal.hide();
                 showDateTimeModal();
                 return;
-            case 6:
+            case 3:
                 systemModal.hide();
                 pendingModalFn = showUnitSettingsModal;
                 pendingModalTime = millis();
                 return;
-            case 7:
+            case 4:
                 systemModal.hide();
                 showDeviceLocationModal();
                 return;
-            case 8:
+            case 5:
                 systemModal.hide();
                 showSystemInfoScreen();
                 return;
-            case 9:
+            case 6:
                 systemModal.hide();
                 showWiFiSignalTest();
                 return;
-            case 10:
+            case 7:
                 systemModal.hide();
                 showSdDiagnosticsScreen();
                 return;
-            case 11:
+            case 8:
                 systemModal.hide();
                 showScenePreviewModal();
                 return;
-            case 12:
+            case 9:
                 systemModal.hide();
                 startUniversalRemoteLearning();
                 return;
-            case 13:
+            case 10:
                 systemModal.hide();
                 clearUniversalRemoteLearning();
                 break;
-            case 14:
+            case 11:
                 systemModal.hide();
                 quickRestore();
                 break;
-            case 15:
+            case 12:
                 systemModal.hide();
                 factoryReset();
                 break;
-            case 16:
+            case 13:
                 systemModal.hide();
                 ESP.restart();
                 return;
@@ -3791,6 +3851,10 @@ bool shouldHandleSdMp3Key(IRCodes::WxKey key)
         {
             return true;
         }
+        if (key == IRCodes::WxKey::Up || key == IRCodes::WxKey::Down)
+        {
+            return true;
+        }
         if (!isSdMp3ControlCaptured())
         {
             return false;
@@ -3834,30 +3898,46 @@ bool handleGlobalSdMp3TransportKey(IRCodes::WxKey key)
     switch (key)
     {
     case IRCodes::WxKey::Previous:
+    {
         if (g_sdMp3PlaylistPaths.empty())
             return false;
         if (wxv::audio::isSdMp3Active())
             wxv::audio::stopSdMp3();
-        return startPlaybackFromPlaylistIndex(
+        const bool started = startPlaybackFromPlaylistIndex(
             (g_sdMp3PlaylistIndex == 0) ? (g_sdMp3PlaylistPaths.size() - 1) : (g_sdMp3PlaylistIndex - 1),
             false);
+        if (started)
+            showSdMp3ActionOverlay("Prev");
+        return started;
+    }
     case IRCodes::WxKey::Next:
+    {
         if (g_sdMp3PlaylistPaths.empty())
             return false;
         if (wxv::audio::isSdMp3Active())
             wxv::audio::stopSdMp3();
-        return startPlaybackFromPlaylistIndex((g_sdMp3PlaylistIndex + 1) % g_sdMp3PlaylistPaths.size(), false);
+        const bool started = startPlaybackFromPlaylistIndex((g_sdMp3PlaylistIndex + 1) % g_sdMp3PlaylistPaths.size(), false);
+        if (started)
+            showSdMp3ActionOverlay("Next");
+        return started;
+    }
     case IRCodes::WxKey::PlayStop:
     {
         if (wxv::audio::isSdMp3Active())
         {
             wxv::audio::stopSdMp3();
+            showSdMp3ActionOverlay("Stop");
             return true;
         }
 
         ensureSdMp3DefaultTrackSelection();
         if (!g_sdMp3PlaylistPaths.empty())
-            return startPlaybackFromPlaylistIndex(g_sdMp3PlaylistIndex, false);
+        {
+            const bool started = startPlaybackFromPlaylistIndex(g_sdMp3PlaylistIndex, false);
+            if (started)
+                showSdMp3ActionOverlay("Play");
+            return started;
+        }
         if (g_selectedSdMp3Path.isEmpty())
             return false;
 
@@ -3866,7 +3946,10 @@ bool handleGlobalSdMp3TransportKey(IRCodes::WxKey key)
         if (!buildSdMp3PlaylistFromCurrentFolder(parentPath, trackPath) &&
             !buildSdMp3SingleTrackPlaylist(trackPath))
             return false;
-        return startPlaybackFromPlaylistIndex(g_sdMp3PlaylistIndex, false);
+        const bool started = startPlaybackFromPlaylistIndex(g_sdMp3PlaylistIndex, false);
+        if (started)
+            showSdMp3ActionOverlay("Play");
+        return started;
     }
     default:
         return false;
@@ -3875,9 +3958,6 @@ bool handleGlobalSdMp3TransportKey(IRCodes::WxKey key)
 
 bool handleGlobalSdMp3VolumeKey(IRCodes::WxKey key)
 {
-    if (!wxv::audio::isSdMp3Active())
-        return false;
-
     switch (key)
     {
     case IRCodes::WxKey::VolumeDown:
@@ -3893,7 +3973,7 @@ bool handleGlobalSdMp3VolumeKey(IRCodes::WxKey key)
 
 bool isGlobalSdMp3VolumeOverlayVisible()
 {
-    return g_sdMp3DisplayedVolumePercent >= 0 &&
+    return g_sdMp3OverlayMode != SdMp3OverlayMode::None &&
            static_cast<int32_t>(millis() - g_sdMp3VolumeDisplayUntilMs) < 0;
 }
 
@@ -3902,17 +3982,44 @@ void drawGlobalSdMp3VolumeOverlay()
     if (!isGlobalSdMp3VolumeOverlayVisible() || dma_display == nullptr)
         return;
 
+    dma_display->setFont(&Font5x7Uts);
+
     const uint16_t bg = ui_theme::mp3TitleBg();
     const uint16_t frame = ui_theme::mp3TitleUnderline();
     const uint16_t accent = mp3AccentColor();
-    const int boxW = 26;
-    const int boxH = 8;
+    constexpr int kOverlayMinWidth = 30;
+    constexpr int kOverlayHeight = 11;
+    constexpr int kOverlayBottomInset = 2;
+    constexpr int kOverlayPadX = 5;
+    constexpr int kOverlayTextY = 2;
+    const String volumeText = String(constrain(g_sdMp3DisplayedVolumePercent, 0, 100));
+    int boxW = kOverlayMinWidth;
+    if (g_sdMp3OverlayMode == SdMp3OverlayMode::Action)
+    {
+        boxW = constrain(getTextWidth(g_sdMp3OverlayAction) + (kOverlayPadX * 2), kOverlayMinWidth, PANEL_RES_X - 4);
+    }
+    else
+    {
+        boxW = constrain(getTextWidth(volumeText.c_str()) + (kOverlayPadX * 2), kOverlayMinWidth, PANEL_RES_X - 4);
+    }
+
+    const int boxH = kOverlayHeight;
     const int boxX = (PANEL_RES_X - boxW) / 2;
-    const int boxY = PANEL_RES_Y - boxH;
+    const int boxY = PANEL_RES_Y - boxH - kOverlayBottomInset;
 
     dma_display->fillRect(boxX, boxY, boxW, boxH, bg);
     dma_display->drawRect(boxX, boxY, boxW, boxH, frame);
-    drawMp3VolumeText(PANEL_RES_X / 2, boxY + 1, g_sdMp3DisplayedVolumePercent, accent);
+    if (g_sdMp3OverlayMode == SdMp3OverlayMode::Action)
+    {
+        dma_display->setTextColor(accent);
+        dma_display->setCursor(boxX + max(1, (boxW - getTextWidth(g_sdMp3OverlayAction)) / 2), boxY + kOverlayTextY);
+        dma_display->print(g_sdMp3OverlayAction);
+        return;
+    }
+
+    dma_display->setTextColor(accent);
+    dma_display->setCursor(boxX + max(1, (boxW - getTextWidth(volumeText.c_str())) / 2), boxY + kOverlayTextY);
+    dma_display->print(volumeText);
 }
 
 void exitSdMp3Screen()
@@ -4050,6 +4157,15 @@ void handleSdMp3PlaybackIR(IRCodes::WxKey key)
         return;
     }
 
+    if (currentScreen == SCREEN_MP3_PLAYER &&
+        (key == IRCodes::WxKey::Up || key == IRCodes::WxKey::Down) &&
+        (!g_sdMp3PlaybackUiActive || !isMp3ButtonBarActive() || g_sdMp3ButtonSel < 0))
+    {
+        armSdMp3PlaybackControlsInternal();
+        renderSdMp3App(true);
+        return;
+    }
+
     if (currentScreen == SCREEN_MP3_BROWSER)
     {
         if (g_sdMp3BrowserCount == 0)
@@ -4073,20 +4189,34 @@ void handleSdMp3PlaybackIR(IRCodes::WxKey key)
         switch (key)
         {
         case IRCodes::WxKey::Up:
-            if ((g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListItem ||
-                 g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListPlay) &&
-                g_currentSdMp3Index > 0)
+            if (g_sdMp3BrowserFocus == SdMp3BrowserFocus::Close)
             {
-                --g_currentSdMp3Index;
+                g_sdMp3BrowserFocus = SdMp3BrowserFocus::ListItem;
+            }
+            else if (g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListItem ||
+                     g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListPlay)
+            {
+                if (g_currentSdMp3Index == 0)
+                {
+                    g_sdMp3BrowserFocus = SdMp3BrowserFocus::Close;
+                }
+                else if (g_currentSdMp3Index > 0)
+                {
+                    --g_currentSdMp3Index;
+                }
             }
             g_sdMp3Page = g_currentSdMp3Index / kSdMp3BrowserVisibleRows;
             saveSdMp3BrowserViewState(g_sdMp3BrowserPath);
             renderSdMp3App(true);
             break;
         case IRCodes::WxKey::Down:
-            if ((g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListItem ||
-                 g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListPlay) &&
-                (g_currentSdMp3Index + 1) < g_sdMp3BrowserCount)
+            if (g_sdMp3BrowserFocus == SdMp3BrowserFocus::Close)
+            {
+                g_sdMp3BrowserFocus = SdMp3BrowserFocus::ListItem;
+            }
+            else if ((g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListItem ||
+                      g_sdMp3BrowserFocus == SdMp3BrowserFocus::ListPlay) &&
+                     (g_currentSdMp3Index + 1) < g_sdMp3BrowserCount)
             {
                 ++g_currentSdMp3Index;
             }
@@ -4181,8 +4311,18 @@ void handleSdMp3PlaybackIR(IRCodes::WxKey key)
     switch (key)
     {
     case IRCodes::WxKey::Up:
+        if (!g_sdMp3PlaybackUiActive || !isMp3ButtonBarActive() || g_sdMp3ButtonSel < 0)
+        {
+            armSdMp3PlaybackControlsInternal();
+            renderSdMp3App(true);
+        }
         break;
     case IRCodes::WxKey::Down:
+        if (!g_sdMp3PlaybackUiActive || !isMp3ButtonBarActive() || g_sdMp3ButtonSel < 0)
+        {
+            armSdMp3PlaybackControlsInternal();
+            renderSdMp3App(true);
+        }
         break;
     case IRCodes::WxKey::Left:
         if (isMp3ButtonBarActive())

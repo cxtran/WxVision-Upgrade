@@ -126,6 +126,29 @@ static ScrollLine *scrollFor24HourPage(ScreenMode mode)
     }
 }
 
+static bool advance24HourPageIndex(int direction)
+{
+    if (kHistory24PageCount == 0)
+        return false;
+
+    int idx = static_cast<int>(s_history24PageIndex);
+    for (uint8_t step = 0; step < kHistory24PageCount; ++step)
+    {
+        idx += (direction < 0) ? -1 : 1;
+        if (idx < 0)
+            idx = static_cast<int>(kHistory24PageCount) - 1;
+        else if (idx >= kHistory24PageCount)
+            idx = 0;
+
+        if (screenIsAllowed(kHistory24Pages[idx]))
+        {
+            s_history24PageIndex = static_cast<uint8_t>(idx);
+            return true;
+        }
+    }
+    return false;
+}
+
 #if WXV_ENABLE_NEXT24H_PREDICTION
 
 enum class PredictPageId : uint8_t
@@ -1970,6 +1993,8 @@ void set24HourSectionPageForScreen(ScreenMode mode)
         }
     }
     s_history24PageIndex = 0;
+    if (!screenIsAllowed(kHistory24Pages[s_history24PageIndex]))
+        advance24HourPageIndex(+1);
 }
 
 void draw24HourSectionScreen()
@@ -1979,6 +2004,8 @@ void draw24HourSectionScreen()
 
     if (s_history24PageIndex >= kHistory24PageCount)
         s_history24PageIndex = 0;
+    if (!screenIsAllowed(kHistory24Pages[s_history24PageIndex]) && !advance24HourPageIndex(+1))
+        return;
 
     const int8_t currentPage = static_cast<int8_t>(s_history24PageIndex);
     const bool pageChanged = (s_history24ArmedPageIndex != currentPage);
@@ -2074,9 +2101,11 @@ void tick24HourSection()
 
     if (canAdvance)
     {
-        s_history24PageIndex = static_cast<uint8_t>((s_history24PageIndex + 1U) % kHistory24PageCount);
-        s_history24LastSwitchMs = nowMs;
-        draw24HourSectionScreen();
+        if (advance24HourPageIndex(+1))
+        {
+            s_history24LastSwitchMs = nowMs;
+            draw24HourSectionScreen();
+        }
     }
 }
 
@@ -2084,7 +2113,8 @@ void handle24HourSectionDownPress()
 {
     if (kHistory24PageCount <= 1)
         return;
-    s_history24PageIndex = static_cast<uint8_t>((s_history24PageIndex + 1U) % kHistory24PageCount);
+    if (!advance24HourPageIndex(+1))
+        return;
     const unsigned long nowMs = millis();
     s_history24LastSwitchMs = nowMs;
     s_history24ManualHoldUntilMs = nowMs + kPredictManualHoldMs;
@@ -2095,10 +2125,8 @@ void handle24HourSectionUpPress()
 {
     if (kHistory24PageCount <= 1)
         return;
-    int next = static_cast<int>(s_history24PageIndex) - 1;
-    if (next < 0)
-        next = static_cast<int>(kHistory24PageCount) - 1;
-    s_history24PageIndex = static_cast<uint8_t>(next);
+    if (!advance24HourPageIndex(-1))
+        return;
     const unsigned long nowMs = millis();
     s_history24LastSwitchMs = nowMs;
     s_history24ManualHoldUntilMs = nowMs + kPredictManualHoldMs;

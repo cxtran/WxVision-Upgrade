@@ -140,6 +140,7 @@ struct DefaultConfig {
   int speakerVolume;          // 0..100
   int notificationVolume;     // 0..100
   int mp3Volume;              // 0..100
+  int alarmVolume;            // 0..100
   int alarmSoundMode;         // shared chime catalog index
   int forecastLinesPerDay;    // 2..3
   int forecastPauseMs;        // 0..10000
@@ -268,6 +269,7 @@ static const DefaultConfig kDefaults = {
     kSoundVolumeDefault,        // speakerVolume
     50,         // notificationVolume
     50,         // mp3Volume
+    50,         // alarmVolume
     0,          // alarmSoundMode
     3,          // forecastLinesPerDay
     3000,       // forecastPauseMs

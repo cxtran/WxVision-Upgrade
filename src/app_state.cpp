@@ -41,6 +41,7 @@ AppState &appState()
         speakerVolume,
         notificationVolume,
         mp3Volume,
+        alarmVolume,
         alarmSoundMode,
 
         deviceHostname,

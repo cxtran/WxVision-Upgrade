@@ -137,6 +137,7 @@ extern bool envAlertHumidityEnabled;
 extern int speakerVolume;  // 0-100
 extern int notificationVolume; // 0-100
 extern int mp3Volume;      // 0-100
+extern int alarmVolume;    // 0-100
 extern int mp3PlayMode;    // 0 = Continue, 1 = Repeat 1, 2 = All, 3 = Shuffle
 extern int alarmSoundMode; // index into the shared /audio/chimes catalog
 

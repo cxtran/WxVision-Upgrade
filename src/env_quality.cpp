@@ -1479,13 +1479,41 @@ void resetIndoorAirSectionPage()
 
 void stepIndoorAirSectionPage(int direction)
 {
-    const int pageCount = 4;
-    int next = static_cast<int>(s_indoorAirSectionPage) + ((direction < 0) ? -1 : 1);
-    if (next < 0)
-        next = pageCount - 1;
-    else if (next >= pageCount)
-        next = 0;
-    s_indoorAirSectionPage = static_cast<IndoorAirSectionPage>(next);
+    static const IndoorAirSectionPage kPages[] = {
+        IndoorAirSectionPage::Summary,
+        IndoorAirSectionPage::Environment,
+        IndoorAirSectionPage::AirDetails,
+        IndoorAirSectionPage::Status};
+    const int pageCount = static_cast<int>(sizeof(kPages) / sizeof(kPages[0]));
+    int currentIndex = 0;
+    for (int i = 0; i < pageCount; ++i)
+    {
+        if (kPages[i] == s_indoorAirSectionPage)
+        {
+            currentIndex = i;
+            break;
+        }
+    }
+
+    for (int step = 0; step < pageCount; ++step)
+    {
+        currentIndex += (direction < 0) ? -1 : 1;
+        if (currentIndex < 0)
+            currentIndex = pageCount - 1;
+        else if (currentIndex >= pageCount)
+            currentIndex = 0;
+
+        const ScreenMode candidateScreen =
+            (kPages[currentIndex] == IndoorAirSectionPage::Summary) ? SCREEN_ENV_INDEX :
+            (kPages[currentIndex] == IndoorAirSectionPage::Environment) ? SCREEN_INDOOR_ENV :
+            (kPages[currentIndex] == IndoorAirSectionPage::AirDetails) ? SCREEN_INDOOR_AIR :
+                                                                         SCREEN_INDOOR_STATUS;
+        if (screenIsAllowed(candidateScreen))
+        {
+            s_indoorAirSectionPage = kPages[currentIndex];
+            break;
+        }
+    }
     renderIndoorAirSectionPage();
 }
 
@@ -1505,6 +1533,31 @@ void renderIndoorAirSectionPage()
 {
     hideAllInfoScreens();
     currentScreen = SCREEN_ENV_INDEX;
+    ScreenMode targetScreen = SCREEN_ENV_INDEX;
+    switch (s_indoorAirSectionPage)
+    {
+    case IndoorAirSectionPage::Summary:
+        targetScreen = SCREEN_ENV_INDEX;
+        break;
+    case IndoorAirSectionPage::Environment:
+        targetScreen = SCREEN_INDOOR_ENV;
+        break;
+    case IndoorAirSectionPage::AirDetails:
+        targetScreen = SCREEN_INDOOR_AIR;
+        break;
+    case IndoorAirSectionPage::Status:
+        targetScreen = SCREEN_INDOOR_STATUS;
+        break;
+    }
+
+    if (!screenIsAllowed(targetScreen))
+    {
+        s_indoorAirSectionPage = screenIsAllowed(SCREEN_ENV_INDEX) ? IndoorAirSectionPage::Summary :
+                                 screenIsAllowed(SCREEN_INDOOR_ENV) ? IndoorAirSectionPage::Environment :
+                                 screenIsAllowed(SCREEN_INDOOR_AIR) ? IndoorAirSectionPage::AirDetails :
+                                                                      IndoorAirSectionPage::Status;
+    }
+
     switch (s_indoorAirSectionPage)
     {
     case IndoorAirSectionPage::Summary:
@@ -1567,7 +1620,7 @@ void showIndoorAirQualityScreen()
     const IndoorSensorData data = getIndoorSensorData();
     String lines[3];
     uint16_t colors[3] = {myWHITE, myWHITE, myWHITE};
-    if (airSensorUsesEstimatedCo2())
+    if (ens160Present)
     {
         lines[0] = (data.hasECO2 ? String("eCO2 ") + String(data.eco2Ppm) : String("eCO2 --"));
         lines[1] = (data.hasTVOC ? String("TVOC ") + String(data.tvocPpb) : String("TVOC --"));
@@ -1598,7 +1651,7 @@ void showIndoorAirStatusScreen()
     const IndoorSensorData data = getIndoorSensorData();
     String lines[3];
     uint16_t colors[3] = {myWHITE, myWHITE, myWHITE};
-    if (airSensorUsesEstimatedCo2())
+    if (ens160Present)
     {
         lines[0] = String("Air ") + getAirQualityText();
         lines[1] = data.hasTVOC ? ((data.tvocPpb <= 220) ? "VOC Good" : (data.tvocPpb <= 660) ? "VOC Warn" : "VOC High") : "VOC NoData";
@@ -1647,8 +1700,7 @@ void serviceEnvironmentalAlerts()
                                ((humidity < static_cast<float>(envAlertHumidityLowThreshold)) ||
                                 (humidity > static_cast<float>(envAlertHumidityHighThreshold))) &&
                                (humBand == EnvBand::Poor || humBand == EnvBand::Critical);
-    const bool airSensorFault = !airSensorReady || (!airSensorIsWarmingUp() && !airSensorDataIsFresh(180000UL));
-    const bool sensorFailure = airSensorFault || !bmp280Ready;
+    const bool sensorFailure = internalSensorFailureActive();
     const bool tempHigh = !co2High && tempHighRaw;
     const bool humidityWarn = !co2High && !tempHigh && humidityWarnRaw;
 

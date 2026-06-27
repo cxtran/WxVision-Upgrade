@@ -5,6 +5,22 @@
 
 namespace
 {
+constexpr int kDataSourceUiToValue[] = {
+    DATA_SOURCE_OPEN_METEO,
+    DATA_SOURCE_WEATHERFLOW,
+    DATA_SOURCE_OWM,
+    DATA_SOURCE_NONE};
+
+int dataSourceValueToUiIndex(int source)
+{
+    for (size_t i = 0; i < (sizeof(kDataSourceUiToValue) / sizeof(kDataSourceUiToValue[0])); ++i)
+    {
+        if (kDataSourceUiToValue[i] == source)
+            return static_cast<int>(i);
+    }
+    return 0;
+}
+
 const char *dataSourceMenuLabel(int source)
 {
     switch (source)
@@ -28,16 +44,14 @@ void showDataSourceSelectionModal()
     currentMenuLevel = MENU_DEVICE;
     menuActive = true;
 
-    String labels[] = {"OpenWeather", "WeatherFlow", "None", "Open-Meteo"};
+    String labels[] = {"Open-Meteo", "WeatherFlow", "OpenWeather", "None"};
     InfoFieldType types[] = {InfoButton, InfoButton, InfoButton, InfoButton};
 
     dataSourceModal.setLines(labels, types, 4);
     dataSourceModal.setValueRefs(nullptr, 0, nullptr, 0, nullptr, nullptr, nullptr, 0, nullptr);
     dataSourceModal.setShowForwardArrow(true);
 
-    int selectedIndex = dataSource;
-    if (selectedIndex < DATA_SOURCE_OWM || selectedIndex > DATA_SOURCE_OPEN_METEO)
-        selectedIndex = DATA_SOURCE_OWM;
+    int selectedIndex = dataSourceValueToUiIndex(dataSource);
     dataSourceModal.setSelIndex(selectedIndex);
 
     dataSourceModal.setCallback([](bool accepted, int) {
@@ -48,7 +62,12 @@ void showDataSourceSelectionModal()
             return;
         }
 
-        const int selectedSource = dataSourceModal.getSelIndex();
+        const int selectedUiIndex = dataSourceModal.getSelIndex();
+        const int selectedSource =
+            (selectedUiIndex >= 0 &&
+             selectedUiIndex < static_cast<int>(sizeof(kDataSourceUiToValue) / sizeof(kDataSourceUiToValue[0])))
+                ? kDataSourceUiToValue[selectedUiIndex]
+                : DATA_SOURCE_OPEN_METEO;
         setDataSource(selectedSource);
         saveDeviceSettings();
         reset_Time_and_Date_Display = true;

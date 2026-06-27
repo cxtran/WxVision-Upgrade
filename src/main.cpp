@@ -409,6 +409,7 @@ static bool isRotationBlocked()
            dataSourceModal.isActive() ||
            wifiSettingsModal.isActive() ||
            displayModal.isActive() ||
+           soundModal.isActive() ||
            mqttModal.isActive() ||
            weatherModal.isActive() ||
            tempestModal.isActive() ||
@@ -1055,6 +1056,7 @@ void loop()
         !dataSourceModal.isActive() &&
         !wifiSettingsModal.isActive() &&
         !displayModal.isActive() &&
+        !soundModal.isActive() &&
         !mqttModal.isActive() &&
         !alarmModal.isActive() &&
         !weatherModal.isActive() &&
@@ -1248,6 +1250,13 @@ void loop()
     {
         displayModal.tick();
         displayModal.handleIR(IRCodes::legacyCodeForKey(getIRCodeNonBlocking()));
+        delay(5);
+        return;
+    }
+    if (soundModal.isActive())
+    {
+        soundModal.tick();
+        soundModal.handleIR(IRCodes::legacyCodeForKey(getIRCodeNonBlocking()));
         delay(5);
         return;
     }
@@ -1659,6 +1668,7 @@ void loop()
         dataSourceModal.isActive() ||
         wifiSettingsModal.isActive() ||
         displayModal.isActive() ||
+        soundModal.isActive() ||
         mqttModal.isActive() ||
         weatherModal.isActive() ||
         tempestModal.isActive() ||
@@ -1919,7 +1929,6 @@ void loop()
     const bool showMp3VolumeOverlay =
         !anyModalOrInfoScreenActive &&
         currentScreen != SCREEN_MP3_PLAYER &&
-        currentScreen != SCREEN_MP3_BROWSER &&
         isGlobalSdMp3VolumeOverlayVisible();
     if (showMp3VolumeOverlay)
     {

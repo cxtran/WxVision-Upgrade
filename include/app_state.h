@@ -41,6 +41,7 @@ struct AppState
     int &speakerVolume;
     int &notificationVolume;
     int &mp3Volume;
+    int &alarmVolume;
     int &alarmSoundMode;
 
     String &deviceHostname;

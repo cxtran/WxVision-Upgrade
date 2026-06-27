@@ -1,6 +1,7 @@
 #include "display.h"
 #include "forecast_summary.h"
 #include "settings.h"
+#include "sensors.h"
 
 bool screenIsAllowed(ScreenMode mode)
 {
@@ -27,7 +28,22 @@ bool screenIsAllowed(ScreenMode mode)
     case SCREEN_SKY_BRIEF:
         return WXV_ENABLE_SKY_BRIEF;
     case SCREEN_PREDICT:
-        return WXV_ENABLE_NEXT24H_PREDICTION;
+        return WXV_ENABLE_NEXT24H_PREDICTION && hasAnyInternalSensors();
+    case SCREEN_ENV_INDEX:
+        return hasAnyInternalSensors();
+    case SCREEN_INDOOR_ENV:
+        return hasIndoorEnvironmentSensors();
+    case SCREEN_INDOOR_AIR:
+    case SCREEN_INDOOR_STATUS:
+        return hasIndoorAirQualitySensors();
+    case SCREEN_TEMP_HISTORY:
+        return hasIndoorTemperatureSensor();
+    case SCREEN_HUM_HISTORY:
+        return hasIndoorHumiditySensor();
+    case SCREEN_CO2_HISTORY:
+        return hasIndoorCo2Sensor();
+    case SCREEN_BARO_HISTORY:
+        return hasIndoorPressureSensor();
     case SCREEN_NOAA_ALERT:
         return noaaAlertsEnabled;
     case SCREEN_FORECAST_SUMMARY:

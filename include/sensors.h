@@ -43,6 +43,10 @@ extern float bmp280_pressure;
 extern bool airSensorReady;
 extern bool aht20Ready;
 extern bool bmp280Ready;
+extern bool scd40Present;
+extern bool ens160Present;
+extern bool aht20Present;
+extern bool bmp280Present;
 extern unsigned long airSensorInitMs;
 extern unsigned long airSensorLastSuccessMs;
 extern unsigned long aht20LastSuccessMs;
@@ -106,5 +110,13 @@ const char *activeAirSensorShortName();
 const char *activeAirSensorLongName();
 const char *currentIndoorTemperatureSourceLabel();
 const char *currentIndoorHumiditySourceLabel();
+bool hasAnyInternalSensors();
+bool hasIndoorEnvironmentSensors();
+bool hasIndoorAirQualitySensors();
+bool hasIndoorTemperatureSensor();
+bool hasIndoorHumiditySensor();
+bool hasIndoorPressureSensor();
+bool hasIndoorCo2Sensor();
+bool internalSensorFailureActive();
 
   

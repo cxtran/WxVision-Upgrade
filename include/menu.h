@@ -50,6 +50,7 @@ void showDeviceLocationModal();
 void showWeatherSettingsModal();
 void showWfTempestModal();
 void showCalibrationModal();
+void showSoundModal();
 void showSystemModal();
 void showAudioAnnouncementsModal();
 void showScenePreviewModal();
@@ -90,6 +91,7 @@ enum MenuLevel {
     MENU_WEATHER,
     MENU_TEMPEST,
     MENU_CALIBRATION,
+    MENU_SOUND,
     MENU_SYSTEM,
     MENU_AUDIO_ANNOUNCE,
     MENU_WORLDTIME,
@@ -166,6 +168,7 @@ extern InfoModal mainMenuModal;
 extern InfoModal deviceModal;
 extern InfoModal dataSourceModal;
 extern InfoModal displayModal;
+extern InfoModal soundModal;
 extern InfoModal weatherModal;
 extern InfoModal tempestModal;
 extern InfoModal calibrationModal;

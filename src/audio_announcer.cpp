@@ -91,6 +91,16 @@ namespace wxv::announce
             return 1.0f;
         }
 
+        int contentVolumePercentForPath(const String &path)
+        {
+            if (path.startsWith(kAlarmDir))
+            {
+                return alarmVolume;
+            }
+
+            return notificationVolume;
+        }
+
         void restoreUiAfterAnnouncement()
         {
             if (isSectionHeadingActive() || isTemporaryAlertActive())
@@ -142,6 +152,11 @@ namespace wxv::announce
             if (displayModal.isActive())
             {
                 displayModal.redraw();
+                return;
+            }
+            if (soundModal.isActive())
+            {
+                soundModal.redraw();
                 return;
             }
             if (mqttModal.isActive())
@@ -1020,8 +1035,7 @@ namespace wxv::announce
 
         bool internalSensorFailureActive()
         {
-            const bool airSensorFault = !airSensorReady || (!airSensorIsWarmingUp() && !airSensorDataIsFresh(180000UL));
-            return airSensorFault || !bmp280Ready;
+            return ::internalSensorFailureActive();
         }
 
         bool internalCo2AlertActive()
@@ -1215,7 +1229,7 @@ namespace wxv::announce
             g_out->SetUseAPLL();
 #endif
             g_out->SetOutputModeMono(true);
-            const float baseGain = volumePercentToGain(effectiveAudioVolumePercent(notificationVolume));
+            const float baseGain = volumePercentToGain(effectiveAudioVolumePercent(contentVolumePercentForPath(path)));
             const float clipGain = constrain(baseGain * clipGainScaleForPath(path), 0.01f, 0.95f);
             g_out->SetGain(clipGain);
             if (createdOutput && !g_out->begin())
@@ -1781,7 +1795,7 @@ namespace wxv::announce
             activePath = g_clipQueue[g_clipIndex];
         }
 
-        const float baseGain = volumePercentToGain(effectiveAudioVolumePercent(notificationVolume));
+        const float baseGain = volumePercentToGain(effectiveAudioVolumePercent(contentVolumePercentForPath(activePath)));
         const float clipGain = constrain(baseGain * clipGainScaleForPath(activePath), 0.01f, 0.95f);
         return g_out->SetGain(clipGain);
     }
