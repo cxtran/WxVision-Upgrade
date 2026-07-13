@@ -918,6 +918,29 @@ int timezoneIndexForDeviceLocationLabel()
     return -1;
 }
 
+static int timezoneIndexForWorldTimeCity(const String &cityInput, const String &countryInput)
+{
+    String candidateCity = normalizeLocationToken(cityInput);
+    const String candidateCountry = normalizeCountryForGeocoding(countryInput);
+    if (candidateCity.isEmpty())
+        return -1;
+
+    for (size_t i = 0; i < timezoneCount(); ++i)
+    {
+        const TimezoneInfo &tz = timezoneInfoAt(i);
+        const String tzCity = normalizeLocationToken(String(tz.city));
+        const String tzCountry = normalizeCountryForGeocoding(String(tz.country));
+        if (!candidateCity.equalsIgnoreCase(tzCity))
+            continue;
+        if (!candidateCountry.isEmpty() && !tzCountry.isEmpty() &&
+            !candidateCountry.equalsIgnoreCase(tzCountry))
+            continue;
+        return static_cast<int>(i);
+    }
+
+    return -1;
+}
+
 bool geocodePostalLocationZippopotam(String postal, String country, float &latOut, float &lonOut, String &resolvedOut)
 {
     postal = normalizePostalToken(postal);
@@ -1583,6 +1606,17 @@ bool resolveWorldTimeLocation(DeviceLocationMode mode,
 
     if (mode == DEVICE_LOCATION_MODE_CITY)
     {
+        const int directTzIndex = timezoneIndexForWorldTimeCity(cityInput, country);
+        if (directTzIndex >= 0)
+        {
+            const TimezoneInfo &tz = timezoneInfoAt(static_cast<size_t>(directTzIndex));
+            latOut = tz.latitude;
+            lonOut = tz.longitude;
+            resolvedNameOut = buildResolvedLocationLabel(String(tz.city), normalizeCountryForGeocoding(String(tz.country)));
+            tzIndexOut = directTzIndex;
+            return true;
+        }
+
         ok = geocodeCityLocation(cityInput, country, latOut, lonOut, resolvedNameOut);
     }
     else if (mode == DEVICE_LOCATION_MODE_ZIP)

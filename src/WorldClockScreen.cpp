@@ -110,7 +110,6 @@ void setBannerPayloadForCurrentCity()
 {
     s_cityText[0] = '\0';
     s_weatherText[0] = '\0';
-
     const size_t count = worldTimeDisplayCount();
     if (count == 0)
     {

@@ -1046,6 +1046,7 @@ void loop()
     // Only check physical reset if NO modal, NO keyboard, and NOT in WiFi select
     if (
         startupCompleted &&
+        !menuActive &&
         !inKeyboardMode &&
         !setupPromptModal.isActive() &&
         !sysInfoModal.isActive() &&
@@ -1067,6 +1068,8 @@ void loop()
         !locationModal.isActive() &&
         !worldTimeModal.isActive() &&
         !manageTzModal.isActive() &&
+        !addWorldCityModal.isActive() &&
+        !customWorldCityModal.isActive() &&
         !scenePreviewModal.isActive() &&
         !isWeatherScenePreviewActive() &&
         !(wifiSelecting && currentMenuLevel == MENU_WIFI_SELECT))

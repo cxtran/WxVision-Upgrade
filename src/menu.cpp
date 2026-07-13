@@ -701,7 +701,14 @@ void showMainMenuModal()
 
 static int performWiFiScan(uint8_t attempts = 3)
 {
-    WiFi.mode(WIFI_STA);
+    // Keep the setup AP alive while enabling the station radio used for scans.
+    // Calling WIFI_STA here used to tear down the AP and could also collide with
+    // an asynchronous scan started by the web UI.
+    const wifi_mode_t mode = WiFi.getMode();
+    if (mode == WIFI_AP || mode == WIFI_AP_STA)
+        WiFi.mode(WIFI_AP_STA);
+    else
+        WiFi.mode(WIFI_STA);
     WiFi.setSleep(false); // keep radio awake for scanning
 
     if (WiFi.status() != WL_CONNECTED)
@@ -709,12 +716,31 @@ static int performWiFiScan(uint8_t attempts = 3)
         WiFi.disconnect(false, false); // stop any stale connection attempts
     }
 
-    WiFi.scanDelete(); // clear any cached results before starting
-    delay(120);        // brief pause to let the radio settle
-
     int networks = -1;
     for (uint8_t tryIdx = 0; tryIdx < attempts; ++tryIdx)
     {
+        // A web request may already have started an asynchronous scan. Reuse
+        // that scan instead of deleting/restarting it and treating RUNNING as
+        // an empty result.
+        int pending = WiFi.scanComplete();
+        if (pending == WIFI_SCAN_RUNNING)
+        {
+            const unsigned long waitStarted = millis();
+            do
+            {
+                delay(50);
+                pending = WiFi.scanComplete();
+            } while (pending == WIFI_SCAN_RUNNING && millis() - waitStarted < 12000UL);
+
+            if (pending >= 0)
+            {
+                networks = pending;
+                break;
+            }
+        }
+
+        WiFi.scanDelete(); // clear completed/failed results before a fresh scan
+        delay(120);        // brief pause to let the radio settle
         networks = WiFi.scanNetworks(false, true); // blocking scan, include hidden
         if (networks > 0)
             break;

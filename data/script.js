@@ -2902,8 +2902,8 @@ function saveTimeSettings(opts){
   opts = opts || {};
   var withEpoch = opts.withEpoch || false;
   var tzModeEl = document.getElementById('tzMode');
-  var timezoneMode = tzModeEl ? parseInt(tzModeEl.value, 10) : 1;
-  if (!isFinite(timezoneMode) || timezoneMode < 0 || timezoneMode > 1) timezoneMode = 1;
+  var timezoneMode = tzModeEl ? parseInt(tzModeEl.value, 10) : 0;
+  if (!isFinite(timezoneMode) || timezoneMode < 0 || timezoneMode > 1) timezoneMode = 0;
   var tzSelect = document.getElementById('tzSelect');
   var tzName = tzSelect ? tzSelect.value : '';
   var dateFmt = +document.getElementById('dateFmt').value;

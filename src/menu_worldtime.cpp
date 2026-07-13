@@ -6,11 +6,13 @@
 #include "display.h"
 #include "settings.h"
 #include "notifications.h"
+#include "input_manager.h"
 
 static void showManageTzModal();
 static void showAddWorldCityModal();
 static void showCustomWorldCityModal();
 static void queueWorldTimeModal(void (*fn)());
+static void resetAddWorldCityDraft();
 static void rebuildManageTzModalPage(int selectedLine = -1, bool showModal = false);
 static int manageTzPage = 0;
 static int manageTzRestoreSel = -1;
@@ -25,6 +27,19 @@ static void queueWorldTimeModal(void (*fn)())
 {
     pendingModalFn = fn;
     pendingModalTime = millis() + 10;
+}
+
+static void resetAddWorldCityDraft()
+{
+    s_worldCityResolveModeTemp = constrain(s_worldCityResolveModeTemp, 0, 1);
+
+    if (s_worldCityCountryBuf[0] == '\0' && deviceLocationCountry.length() > 0)
+    {
+        strncpy(s_worldCityCountryBuf, deviceLocationCountry.c_str(), sizeof(s_worldCityCountryBuf) - 1);
+        s_worldCityCountryBuf[sizeof(s_worldCityCountryBuf) - 1] = '\0';
+    }
+
+    s_worldCityResolvedBuf[0] = '\0';
 }
 
 static void closeAddWorldCityModalToWorldTime(void (*nextFn)())
@@ -159,7 +174,7 @@ void showWorldTimeModal()
         {
             worldTimeModal.hide();
             guardNextMenuOk();
-            showAddWorldCityModal();
+            queueWorldTimeModal(showAddWorldCityModal);
             return;
         }
         if (sel == 2)
@@ -179,42 +194,43 @@ static void showAddWorldCityModal()
 {
     currentMenuLevel = MENU_WORLDTIME;
     menuActive = true;
+    suppressResetButtonFor(1000UL);
 
     static const char *resolveModeOpts[] = {"City", "ZIP"};
-    s_worldCityResolveModeTemp = constrain(s_worldCityResolveModeTemp, 0, 1);
+    resetAddWorldCityDraft();
 
-    String lines[5];
-    InfoFieldType types[5];
+    String lines[4];
+    InfoFieldType types[4];
     lines[0] = "Resolve As";
     types[0] = InfoChooser;
     lines[1] = "Country";
     types[1] = InfoText;
     lines[2] = "City / ZIP";
     types[2] = InfoText;
-    lines[3] = "Resolved";
-    types[3] = InfoText;
-    lines[4] = "Resolve & Add";
-    types[4] = InfoButton;
+    lines[3] = "Resolve & Add";
+    types[3] = InfoButton;
 
     int *chooserRefs[] = {&s_worldCityResolveModeTemp};
     const char *const *chooserOpts[] = {resolveModeOpts};
     int chooserCounts[] = {2};
-    char *textRefs[] = {s_worldCityCountryBuf, s_worldCityQueryBuf, s_worldCityResolvedBuf};
+    char *textRefs[] = {s_worldCityCountryBuf, s_worldCityQueryBuf};
     int textSizes[] = {static_cast<int>(sizeof(s_worldCityCountryBuf)),
-                       static_cast<int>(sizeof(s_worldCityQueryBuf)),
-                       static_cast<int>(sizeof(s_worldCityResolvedBuf))};
+                       static_cast<int>(sizeof(s_worldCityQueryBuf))};
+    const int resolveLineIdx = 3;
 
-    addWorldCityModal.setLines(lines, types, 5);
-    addWorldCityModal.setValueRefs(nullptr, 0, chooserRefs, 1, chooserOpts, chooserCounts, textRefs, 3, textSizes);
+    addWorldCityModal.setLines(lines, types, 4);
+    addWorldCityModal.setValueRefs(nullptr, 0, chooserRefs, 1, chooserOpts, chooserCounts, textRefs, 2, textSizes);
     addWorldCityModal.setKeepOpenOnSelect(true);
     addWorldCityModal.setCallback([](bool accepted, int btnIdx) {
         const int selectedLine = addWorldCityModal.getSelIndex();
         if (!accepted)
         {
+            addWorldCityModal.hide();
+            queueWorldTimeModal(showWorldTimeModal);
             return;
         }
 
-        if (btnIdx != 4 && selectedLine != 4)
+        if (btnIdx != 3 && selectedLine != 3)
         {
             return;
         }
@@ -270,6 +286,7 @@ static void showCustomWorldCityModal()
 {
     currentMenuLevel = MENU_WORLDTIME;
     menuActive = true;
+    suppressResetButtonFor(1000UL);
 
     WorldTimeCustomCity city;
     if (!worldTimeGetCustomCity(static_cast<size_t>(s_selectedCustomWorldCityIdx), city))
